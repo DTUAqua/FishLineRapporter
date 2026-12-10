@@ -32,24 +32,21 @@ options(scipen=10)
 ```{r define_input, echo=FALSE}
 
 # INPUT PARAMETERS ############################################################
-
-# y1 <- @paramYear1
-# y2 <- @paramYear2
-# cruise <- gsub("_.*", "", c(@paramCruise))
-# species <- c(@paramSpecies)
-# trip <- gsub(".*_", "", c(@paramCruise))
-# path <-""
+survey <- @paramSurvey
+cruise <- c(@paramCruise)
+y1 <- @paramYear1
+y2 <- @paramYear2
+species <- c(@paramSpecies)
+path <-""
 
 # Paramters to use in R
-y1 <- 2025
-y2 <- 2025
-cruise <- c("BITS-2", "KASU-2") #Tobisskrabetogt AH Tobisskrabetogt REY
-species <- NULL
-trip <- c(1)
-path <- "Q:/50-radgivning/02-mynd/DATRAS/BITS/"
+# y1 <- 2024
+# y2 <- 2025
+# cruise <- c("BITS-1", "BITS-2")
+# species <- NULL
+# path <- "Q:/50-radgivning/02-mynd/DATRAS/BITS/"
 
 ```
-
 
 ```{r get data, include=FALSE}
 
@@ -79,6 +76,7 @@ if (is.null(species))
 
 station <- sqlQuery(channel, paste("SELECT
        [tripId]
+       ,[sampleId]
       ,[year]
       ,[cruise]
       ,[trip]
@@ -121,11 +119,11 @@ station <- sqlQuery(channel, paste("SELECT
       ,[waveDirection]
       ,[waveHeigth]
       ,[depthAveGear]
+      ,[dfuArea]
       ,[remark]
   FROM      [FishLineDW].[dbo].[Sample]
   WHERE     (year between ",y1," and ",y2," ) AND
-            (cruise IN ('",paste0(cruise,collapse="','"), "')) AND
-            (trip IN ('",paste0(trip,collapse="','"), "'))
+            (cruise IN ('",paste0(cruise,collapse="','"), "'))
   " ,sep = ""))
 
 id <- unique(station$tripId)
@@ -146,8 +144,7 @@ ship <- sqlQuery(channel, paste("SELECT
       ,[platform1]
   FROM      [FishLineDW].[dbo].[Trip]
   WHERE     (year between ",y1," and ",y2," ) AND
-            (cruise IN ('",paste0(cruise,collapse="','"), "')) AND
-            (trip IN ('",paste0(trip,collapse="','"), "'))
+            (cruise IN ('",paste0(cruise,collapse="','"), "'))
   " ,sep = ""))
 
 
@@ -164,11 +161,11 @@ tot_catch <- sqlQuery(channel, paste("SELECT
       ,[WeightTotal]
       ,[numberSubSample]
       ,[numberTotal]
+      ,[ovigorous]
       ,[sizeSortingDFU]
   FROM      [FishLineDW].[dbo].[SpeciesListRaised]
   WHERE     (year between ",y1," and ",y2," ) AND
             (cruise IN ('",paste0(cruise,collapse="','"), "')) AND
-            (trip IN ('",paste0(trip,collapse="','"), "')) AND
             (speciesCode IN ('",paste0(species,collapse="','"), "'))
   " ,sep = ""))
 
@@ -186,7 +183,6 @@ len_dist <- sqlQuery(channel, paste("SELECT
   FROM      [FishLineDW].[dbo].[AnimalRaised]
   WHERE     (year between ",y1," and ",y2," ) AND
             (cruise IN ('",paste0(cruise,collapse="','"), "')) AND
-            (trip IN ('",paste0(trip,collapse="','"), "')) AND
             (speciesCode IN ('",paste0(species,collapse="','"), "'))
   " ,sep = ""))
 
@@ -214,7 +210,6 @@ animal <- sqlQuery(channel, paste("SELECT
   FROM      [FishLineDW].[dbo].[Animal]
   WHERE     (year between ",y1," and ",y2," ) AND
             (cruise IN ('",paste0(cruise,collapse="','"), "')) AND
-            (trip IN ('",paste0(trip,collapse="','"), "')) AND
             (individNum != 0) AND
             (speciesCode IN ('",paste0(species,collapse="','"), "'))
   " ,sep = ""))
@@ -241,12 +236,20 @@ stomach <- sqlQuery(channel, paste("SELECT
 
 
 close(channel)
+
+
+### stupid non numeric leading zero 
+station$station <- trimws(gsub("^0+", "", station$station))
+tot_catch$station <- trimws(as.character(tot_catch$station))
+len_dist$station <- trimws(as.character(len_dist$station))
+animal$station <- trimws(as.character(animal$station))
+
 ```
 
 
 ```{r exclude test 0, include=FALSE}
 
-## exclude test 0 length hauls done in 2025
+## exclude test 0-length hauls done in 2025
 exclude <- c(16, 17, 24, 27, 55, 83, 145) 
   
 station <- station[! (station$station %in% exclude & 
@@ -265,23 +268,31 @@ animal <- animal[! (animal$station %in% exclude &
                     animal$cruise == "BITS-1" &
                     animal$year == 2025), ]
   
+  
+## exclude Invalid stations for the Muscle survey
+if	(survey == "Muslingetogter")
+	station <- station[station$gearQuality != "I", ]
 
 ```
 
 ```{r Temporary format of haulshortening, include=FALSE}
 
-station$comment <- ifelse(station$cruise %like% "KASU", 
-                          station$gearRemark, station$remark)
+station$comment <- paste(station$gearRemark, station$remark)
 
 station$comment <- tolower(station$comment)
 station$comment <- regmatches(station$comment, 
-                              gregexpr("Kode 1|kode 2|kode 3|kode 4|kode 5|kode 6|kode 7|kode 8", 
+                              gregexpr("Kode 1|kode 2|kode 3|kode 4|kode 5|kode 6|kode 7|kode 8|Kode 9|code 1|code 2|code 02|code 3|code 4|code 5|code 6|code 7|code 8| code 9", 
                                        station$comment))
 station$comment <- as.character(station$comment)
 station[station$comment == "kode 2" & station$fishingtime > 29, 
         "comment"] <- "character(0)"
 
-station$ReasonHaulDisruption <- as.numeric(gsub("character(0)|kode ", "", station$comment))
+
+station$ReasonHaulDisruption <- 
+  as.numeric(gsub("character(0)|kode |code ", "", station$comment))
+
+station$ReasonHaulDisruption[! is.na(station$ReasonHaulDisruption) &
+                               station$ReasonHaulDisruption == 9] <- 6 
 
 ```
 
@@ -341,18 +352,20 @@ hh[hh$gearType %like% "DK", "gearType"] <- "DK"
 # no kite for GOV since many years (Buoyancy effect of Vonin flyers not known)
 # JTS: 152 floats a 2.49 kg in 3Q2025
 # WarpDen (1.5817 set to 2 because DATRAS does not allow decimals
-gear_info <- data.frame(gearType = c("TV3", "TV3ROC", "Expo", "AKU", "TV3S", "GOV", "JTDS", "DK"),
-                        Gear = c("TVL", "TVL", "EXP", "TVL", "TVS", "GOV", "JTDS", "DSD"),
-                        DoorType = c("T", "T", "T", "T", NA, "P", "P", NA),
-                        GearEx = c("S", "R", "S", "S", "S", "S", "S", "S"),
-                        DoorSurface = c(4.4, 4.4, 4.4, 4.4, NA, 4.5, 4.5, NA),
-                        DoorWgt = c(520, 520, 520, 520, NA, 1250, 1250, NA),
-                        Buoyancy = c(213, 213, 213, 213, NA, 172, 378, NA),
-                        WarpDen = c(NA, NA, NA, NA, NA, 2, 2, NA),
-                        Warpdia = c(NA, NA, NA, NA, NA, 20, 20, NA),
-                        KiteDim = c(NA, NA, NA, NA, NA, NA, NA, NA),
-                        SweepLngt = c(NA, NA, NA, NA, NA, 60, 68, NA),
-                        GroundRopeWeight = c(NA, NA, NA, NA, NA, NA, 524, NA))
+gear_info <- data.frame(gearType = c("TV3", "TV3ROC", "Expo", "AKU", "TV3S", 
+                                     "GOV", "JTDS", "DK", "DTU70", "DTU55", "FOTØ"),
+                        Gear = c("TVL", "TVL", "EXP", "TVL", "TVS", 
+                                 "GOV", "JTDS", "DSD", "TVCOD", "DTU55", "FOTØ"),
+                        DoorType = c("T", "T", "T", "T", NA, "P", "P", NA, "T", NA, NA),
+                        GearEx = c("S", "R", "S", "S", "S", "S", "S", "S", "S", "S", "S"),
+                        DoorSurface = c(4.4, 4.4, 4.4, 4.4, NA, 4.5, 4.5, NA, NA, NA, NA),
+                        DoorWgt = c(520, 520, 520, 520, NA, 1250, 1250, NA, NA, NA, NA),
+                        Buoyancy = c(213, 213, 213, 213, NA, 172, 378, NA, NA, NA, NA),
+                        WarpDen = c(NA, NA, NA, NA, NA, 2, 2, NA, NA, NA, NA),
+                        Warpdia = c(NA, NA, NA, NA, NA, 20, 20, NA, NA, NA, NA),
+                        KiteDim = c(NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA),
+                        SweepLngt = c(NA, NA, NA, NA, NA, 60, 68, NA, NA, NA, NA),
+                        GroundRopeWeight = c(NA, NA, NA, NA, NA, NA, 524, NA, NA, NA, NA))
 
 hh <- merge(hh, gear_info, by = "gearType", all.x = T)
 
@@ -410,6 +423,8 @@ hh[hh$cruise %in% c("BITS-2", "KASU-2"), "Survey"] <- "G8863"
 hh[hh$cruise == "IBTS-1", "Survey"] <- "G1022"
 hh[hh$cruise == "IBTS-2", "Survey"] <- "G2829"
 hh[hh$cruise %like% "Tobiss", "Survey"] <- "D9376"
+hh[hh$cruise == "Torsk", "Survey"] <- "G7026"
+hh[hh$cruise %like% "BV ", "Survey"] <- "MS"
 
 ## specific exeptions in HH
 
@@ -428,9 +443,17 @@ len_dist <- len_dist[ ,. (HLNoAtLngt = sum(numberSumSamplePerLength, na.rm = T))
                             by = .(year, cruise, trip, station, speciesCode, speciesList_sexCode, 
                                    length, ovigorous, sizeSortingDFU)]
 
+#add CatIdentifier, if the species only occur once in the specieslist,
+  # then CatIdentifier = 1, the the species occurs multiple times  (n) per specieslist
+  # then CatIdentifier = 1:n
+setDT(tot_catch)
+tot_catch[ , SpeciesCategory := seq_len(.N), 
+           by = .(year, cruise, trip, station, speciesCode)] 
+
 len_dist$seq <- 1:nrow(len_dist)
 hl <- merge(tot_catch, len_dist, by = c("year", "cruise", "trip", "station", "speciesCode", 
-                                        "speciesList_sexCode", "sizeSortingDFU"))
+                                        "speciesList_sexCode", "sizeSortingDFU", "ovigorous"),
+            all.x = T)
 
 ## attach aphia id
 hl <- merge(hl, aphia_key, by = "speciesCode", all.x = T)
@@ -439,10 +462,6 @@ hl <- merge(hl, aphia_key, by = "speciesCode", all.x = T)
 hl <- merge(hl, hh, by = c("year", "cruise", "trip", "station"))
 
 ## other variables and code translations 
-#
-hl$SpecVal <- 1
-hl[is.na(hl$length), "SpecVal"] <- 4
-hl[hl$HaulVal == "I", "SpecVal"] <- 0
 
 #
 hl$SubFactor <- hl$WeightTotal/hl$weightSubSample 
@@ -462,6 +481,18 @@ hl[hl$speciesCode %in% c("AHM", "APP", "DRJ", "DVH", "FLK", "FRJ", "GRJ", "HRJ",
 
 hl[hl$speciesCode %in% c("TAK"), 
    "LenMeasType"] <- 7
+
+# species without lengths
+hl$SpecVal <- 1
+hl[is.na(hl$length), "SpecVal"] <- 7
+hl[is.na(hl$length) & hl$numberTotal == 0, "SpecVal"] <- 6
+hl[hl$HaulVal == "I", "SpecVal"] <- 0
+
+hl[is.na(hl$length), "HLNoAtLngt"] <- NA
+#
+hl$LengthCode <- ifelse(hl$SpecVal %in% c(7, 6), NA, ".")
+hl$LenMeasType <- ifelse(hl$SpecVal %in% c(7, 6), NA, hl$LenMeasType)
+hl$numberTotal <- ifelse(hl$SpecVal == 6, NA, hl$numberTotal)
 
 
 ##Corrections and exceptions in HL
@@ -646,20 +677,23 @@ HL <- data.frame(RecordHeader = "HL",
                  SpeciesValidity = hl$SpecVal,
                  SpeciesSex = hl$speciesList_sexCode,
                  TotalNumber = hl$numberTotal,
-                 SpeciesCategory = 1,
-                 SubsampledNumber = hl$numberSubSample,
-                 SubsamplingFactor = hl$SubFactor,
+                 SpeciesCategory = hl$SpeciesCategory,
+                 SubsampledNumber = round(hl$numberSubSample, 4),
+                 SubsamplingFactor = round(hl$SubFactor, 4),
                  SubsampleWeight = round(hl$weightSubSample*1000),
                  SpeciesCategoryWeight = round(hl$WeightTotal*1000),
-                 LengthCode = ".",
+                 LengthCode = hl$LengthCode,
                  LengthClass = hl$length,
-                 NumberAtLength = hl$HLNoAtLngt,
+                 NumberAtLength = round(hl$HLNoAtLngt, 4),
                  DevelopmentStage = hl$ovigorous,
                  LengthType = hl$LenMeasType,
                  Survey = hl$Survey)
 
 #coerce NA to -9 according to format
 HL[is.na(HL)] <- "-9"
+
+#exclude missing
+HL <- HL[HL$SpeciesCode != "-9", ]
 
 if (nrow(animal) == 0){
   CA <- c()
