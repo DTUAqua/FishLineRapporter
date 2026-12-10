@@ -1,0 +1,143 @@
+---
+fontsize: 11pt
+geometry: top=2cm, bottom=2cm, left=1.5cm, right=1.5cm,headsep=1cm
+header-includes:
+- \usepackage[utf8]{inputenc}
+- \usepackage{fancyhdr}
+- \pagestyle{fancy}
+- \fancyfoot{}
+- \usepackage{ragged2e}
+- \linespread{1.15}
+- \usepackage{float}
+- \usepackage{lastpage}
+output: pdf_document
+---
+
+\textbf{\huge Guide til Import af Data til Aquadot}\
+
+\vspace{1cm}
+
+\textbf{\LARGE  ! En template for hvordan import filen skal se ud er downloaded til din folder !}\
+
+\section{Guide}
+I den downlodede fil fremgår det hvilket format data skal være i for at blive uploaded til et event i Aquadots. 
+Filen der skal uploades skal være en ".csv" fil med semicolon seperereing. Kolonne navnene må ikke ændres og filen \textbf{skal} formateres som følgende:
+
+\begin{itemize}
+  \item \textbf{sampleId}, \textit{Obligatorisk}, 
+  Et for filen unikt id. (hvis data er fra fiskeline skal dette være animalId).
+  
+  \item \textbf{FromFL}, \textit{Obligatorisk}, 
+  Er fisken i fiskeline? værdien skal være skal være enten FALSE eller TRUE. \textit{Hvis denne TRUE, er sampleId den eneste anden Obligatorisk kolonne}.
+  
+  \item \textbf{cruise}, \textit{Valgfri}, 
+  Togt navn
+  
+  \item \textbf{trip}, \textit{Valgfri}, 
+  Turnummer
+  
+  \item \textbf{station}, \textit{Valgfri}, 
+  Stationsnummer
+  
+  \item \textbf{catchDate}, \textit{Obligatorisk}, 
+  Fangstdato der skal følge formatet \textit{dd-MM-yyyy HH:mm:ss}
+  
+  \item \textbf{AreaCode}, \textit{Obligatorisk}, 
+  Fangstområde if DFU format. e.g. 27.3.21 = 21
+  
+  \item \textbf{statisticalRectangle}, \textit{Valgfri}, 
+  ICES Statistisk rectangel e.g. 46G0
+  
+  \item \textbf{species}, \textit{Obligatorisk}, 
+  Art i fsikeline kode format e.g. TOR for torsk
+  
+  \item \textbf{stock}, \textit{Valgfri}, 
+  Bestand e.g. her.27.20-24
+  
+  \item \textbf{lengthMM}, \textit{Obligatorisk}, 
+  Individ længden i mm
+  
+  \item \textbf{weightG}, \textit{Valgfri}, 
+  Individ vægt i gram
+  
+  \item \textbf{sexCode}, \textit{Valgfri}, 
+  Køn kan være M eller F
+  
+  \item \textbf{maturityIndexMethod}, \textit{Valgfri}, 
+  Hvilke Modenhedskale er brugt e.g. M
+  
+  \item \textbf{otolithReadingRemark}, \textit{Valgfri}, 
+  Udfyldes hvis Otolithen har været læst før
+  
+  \item \textbf{preparationMethod}, \textit{Obligatorisk}, 
+  Skal være en af værdierne fra kolonne "preparationMethod" i nedenstående tabel"preparationMethod"
+  
+  \item \textbf{lightType}, \textit{Valgfri}, 
+  hvilket lys er billedet taget i e.g. RLX
+  
+  \item \textbf{otolithDescription}, \textit{Valgfri}, 
+  otolith tilstand e.g. XX
+  
+  \item \textbf{edgeStructure}, \textit{Valgfri}, 
+  Kantstruktur beskrivelse e.g. O
+  
+  \item \textbf{latPosStartText}, \textit{Valgfri}, 
+  fangst position lændegrad
+  
+  \item \textbf{lonPosStartText}, \textit{Valgfri}, 
+  fangst position brædegrad
+  
+  \item \textbf{createdBy}, \textit{Obligatorisk}, 
+  Dine ifiskeline initialer
+  
+  \item \textbf{imageName}, \textit{Obligatorisk}, 
+  Navn på billed filen, i ".jpg" format. Følg gerne følgende naven kovention "id\_preparationMethod\_lightType\_otolithDescription.jpg"
+  
+  \item \textbf{comments}, \textit{Valgfri}, 
+  Evnetuelle kommentare
+  
+\end{itemize}
+
+
+```{r setup, include=FALSE}
+#Libraries used in the r code
+if (!require(pacman)){
+  install.packages("pacman", repos="http://ftp.ussg.iu.edu/CRAN/")
+  library(pacman)
+}
+p_load(kableExtra, sqldf, RODBC, dplyr)
+
+
+#tst <- read.csv2("aquadots_upload_format.csv")
+tst <- read.csv2("Q:/dfad/users/jostou/home/FishLineRapporter/Aquadots/aquadots_upload_format.csv")
+           
+write.csv2(tst, "aquadots_upload_format.csv", 
+           row.names = F, quote = F)           
+```
+
+```{r prep method, include=FALSE}
+
+channel <- odbcConnect("FishLineDW")
+
+prepId <- sqlQuery(channel, paste("SELECT 
+       [L_sdPreparationMethodId] AS sdPreparationMethodId
+      ,[preparationMethod]
+      ,[dkDescription]
+      ,[ukDescription]
+  FROM [FishLine].[dbo].[L_SDPreparationMethod]
+" ,sep = "")) 
+
+close(channel)
+
+print(prepId %>%
+         kbl(escape = F, longtable = T, booktabs = T, linesep = "", 
+             row.names = F, caption = "preparationMethod",   
+             col.names = names(prepId)
+             , align = "lrrr") %>%
+         row_spec(0, bold = TRUE) %>%
+         kable_styling(latex_options = c("striped", "hold_position")) %>%
+         column_spec(1, width = "1cm") %>%
+         column_spec(2:4, width = "4cm"))
+
+```
+
