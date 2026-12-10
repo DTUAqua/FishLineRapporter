@@ -29,9 +29,9 @@ options(knitr.kable.NA = '')
 ```{r define_input, echo=FALSE}
 
 ## Parameters
-year<- 2025
-cruise <- "MON"
-tripId <- "3227"
+year<- 2026
+cruise <- "SEAS"
+tripId <- "2421"
 coast_string <- "Q:/20-forskning/12-gis/Dynamisk/GEOdata/BasicLayers/CoastLines/Europe/europe_simple_wgs84"
 dfad <- readRDS("//aqua-pkfweb21.win.dtu.dk/dfad-share/dfad.rds")
 sel <- read.csv2("//aqua-pkfweb21.win.dtu.dk/dfad-share/rdsk_select.csv")
@@ -381,6 +381,9 @@ if (logbook_match != "TRUE") {
        kable_styling(latex_options = c("striped", "hold_position"), font_size = 10) %>%
        column_spec(1:3, width = "3cm"))
   
+  #if no lognbook then assume correct start time
+  dfad$afstid[is.na(dfad$afstid)] <- trip$dateStart
+  
   #tjek om dagende og skibet passer
   if (abs(difftime(trip$dateStart,  unique(dfad$afstid), units = "days")) > 2 |
       trip$platform1 != unique(dfad$fid)){
@@ -517,9 +520,9 @@ if (TRUE %in% (samples$lengthDiff > 3)){
   out <- samples[, c("station", "distancePositions", "distanceBottom", "lengthDiff")]
   out <- round(out, 2)
   
-  out$lengthDiff[out$lengthDiff > 3] <- 
-    cell_spec(out$lengthDiff[out$lengthDiff > 3],
-              bold=T, background = "red")
+  out$lengthDiff[! is.na(out$lengthDiff) & out$lengthDiff > 3] <- 
+    cell_spec(out$lengthDiff[! is.na(out$lengthDiff) & out$lengthDiff > 3],
+              bold=T, color = "red")
   
   #print table
   out %>%
@@ -1050,7 +1053,7 @@ if (nrow(odd) != 0){
 if (exists("sp")){
 #Loop through each species and plot
 fun <- function(i) {
- #print(i)
+ print(i)
  #subset dataset by sepcies  
  new <- dat[!is.na(dat$individNum) & dat$speciesCode == sp[i] & 
               !is.na(dat$length) & !is.na(dat$weight), ]
@@ -1060,10 +1063,10 @@ fun <- function(i) {
  
  #if too few old data try not to limit by quarter
  if (nrow(old) < 50)
- old <- lw_old[lw_old$speciesCode == sp[i] & 
+   old <- lw_old[lw_old$speciesCode == sp[i] & 
                 !is.na(lw_old$length) & !is.na(lw_old$weight), ]
  
- if (nrow(old) > 0 & nrow(new)> 0) {
+ if (nrow(old) > 20 & nrow(new) > 0) {
  
  #outliers from model residuals
  dat2 <- rbind.fill(old, new) 
@@ -1107,7 +1110,7 @@ fun <- function(i) {
         ylim = c(range(c(old$weight, new$weight))[1], 
                  range(c(old$weight, new$weight))[2]))+
      polygon(x, c(y1, y2),
-                density=10, col = 'grey', border = NA)+
+             density=10, col = 'grey', border = NA)+
      lines(sim.dat, rev(y1), lty = 'dashed', col = 'red')+
      lines(sim.dat, y2, lty = 'dashed', col = 'red')+
      points(new$length, new$weight, pch = 16, cex = 1, col = "blue")+
@@ -1117,7 +1120,7 @@ fun <- function(i) {
     
   
   # Make table of outliers, 
-  db_diff <- out_len[ , c("year", "trip", "station", "speciesCode", "landingCategory", 
+  db_diff <- out_len[ , c("year", "cruise", "station", "speciesCode", "landingCategory", 
                    "individNum", "length", "weight")]
                    
  } else if (nrow(new) > 0){
@@ -1145,7 +1148,7 @@ fun <- function(i) {
           cex.lab = 1.5)+
          points(out_len$length, out_len$weight, pch = 16, cex = 1, col = "red")
   
-  db_diff <- out_len[ , c("year", "trip", "station", "speciesCode", "landingCategory", 
+  db_diff <- out_len[ , c("year", "cruise", "station", "speciesCode", "landingCategory", 
                    "individNum", "length", "weight")]
   
  }else {
@@ -1160,7 +1163,7 @@ fun <- function(i) {
     #Make table
     print(db_diff %>%      
           kbl(escape = F, longtable = T, booktabs = T, linesep = "", row.names = F,
-              col.names = c("År", "Togt", "Tur", "Station", "Art", "Landings-kategori", 
+              col.names = c("År", "Togt", "Station", "Art", "Landings-kategori", 
                             "individ-nummer", "Længde (mm)", "Vægt (kg)"), align = "l") %>%
           row_spec(0, bold = TRUE) %>%
           kable_styling(latex_options = c("striped", "hold_position")) %>%
