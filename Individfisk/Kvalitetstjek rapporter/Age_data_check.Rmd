@@ -42,7 +42,7 @@ p_load(sm, ggplot2, ggrepel, dbscan)
 # Paramters to use in R
 y1 <- 2024
 y2 <- 2024
-species <- c("SKR")
+species <- c("TOR")
 areas <- c(21)
 cruise <- c("SEAS")
 Q <- c(1, 2, 3, 4)
@@ -405,6 +405,10 @@ if (nrow(age_fish) != 0){
       }
       temp<-lapply(1:length(ID), fun) #funktion to get data and run the loop/function
       outliers<-data.frame(do.call("rbind", temp)) #make data frame from the temp file
+      
+      ## ouliers that are age 0 coucht in Q1
+      points3 <- data[data$quarter == 1 & data$age == 0, ]
+      outliers <- rbind.fill(outliers, points3)
       
       ##make a fitted line, by fitting data with non linear least square model
       try(lm_fit <- nls(length_mm ~ SSlogis(age, Asym, xmid, scal), data = data), silent = TRUE)

@@ -37,18 +37,18 @@ if (!require(plyr)) {
 
 ```{r set_parameters, include=FALSE}
 
-y1 <- @paramYear1
-y2 <- @paramYear2
-cruise_val <- c(@paramCruise)
-area_val <- c(@paramArea)
-species_val <- c(@paramSpecies)
+# y1 <- @paramYear1
+# y2 <- @paramYear2
+# cruise_val <- c(@paramCruise)
+# area_val <- c(@paramArea)
+# species_val <- c(@paramSpecies)
 
 # Paramters to use in R
-#y1 <- 2016
-#y2 <- 2016
-#cruise_val <- c('MON', 'SEAS')
-#area_val <- c(21, 22, 23)
-#species_val <- c('TNG')
+y1 <- 2025
+y2 <- 2025
+cruise_val <- c('BITS-1')
+area_val <- c(24)
+species_val <- c('RSP')
 
 ```
 
@@ -63,12 +63,15 @@ ind_fish <- sqlQuery(channel, paste("SELECT   a.animalId, a.year, a.cruise, a.tr
                                               a.treatment, a.sexCode, a.representative, a.individNum, 
                                               a.number, a.speciesList_number, a.length AS length_mm,
                                               a.weight AS weight_g, a.weight * a.treatmentFactor AS weightUR_g, 
-                                              b.age, a.maturityIndex, a.maturityIndexMethod, a.weightGutted, 
+                                              b.age, 
+                                              b.otolithReadingRemark, 
+                                              b.edgeStructure, 
+                                              a.maturityIndex, a.maturityIndexMethod, a.weightGutted, 
                                               a.weightLiver, a.weightGonads, a.numVertebra, 
                                               c.referenceName AS reference
-                                     FROM     Animal AS a LEFT OUTER JOIN
-                                                 Age AS b ON a.animalId = b.animalId LEFT OUTER JOIN
-                                                     R_AnimalReference AS c ON a.animalId = c.animalId
+                                     FROM     [FishLineDW].[dbo].Animal AS a LEFT OUTER JOIN
+                                                 [FishLineDW].[dbo].Age AS b ON a.animalId = b.animalId LEFT OUTER JOIN
+                                                     [FishLineDW].[dbo].R_AnimalReference AS c ON a.animalId = c.animalId
                                      WHERE    (a.individNum > 0) AND 
                                   			  (a.speciesCode IN ('", paste(species_val,collapse = "','"),"')) AND 
                                   			  (a.dfuArea IN ('", paste(area_val,collapse = "','"),"')) AND 
@@ -79,6 +82,8 @@ ind_fish <- sqlQuery(channel, paste("SELECT   a.animalId, a.year, a.cruise, a.tr
 
 close(channel)
 
+ind_fish$edgeStructure <- as.character(ind_fish$edgeStructure)
+ind_fish$edgeStructure[ind_fish$edgeStructure == "TRUE"] <- "T" 
 
 ```
 
