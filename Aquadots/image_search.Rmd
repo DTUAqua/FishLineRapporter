@@ -1,0 +1,218 @@
+---
+fontsize: 11pt
+geometry: top=2cm, bottom=2cm, left=1.5cm, right=1.5cm,headsep=1cm
+header-includes:
+- \usepackage[utf8]{inputenc}
+- \usepackage{fancyhdr}
+- \pagestyle{fancy}
+- \fancyfoot{}
+- \usepackage{ragged2e}
+- \linespread{1.15}
+- \usepackage{float}
+- \usepackage{lastpage}
+output: pdf_document
+---
+
+```{r set_libraries, include=FALSE, warning=FALSE}
+
+#Libraries used in the r code
+if (!require(pacman)){
+  install.packages("pacman", repos="http://ftp.ussg.iu.edu/CRAN/")
+  library(pacman)
+}
+p_load(kableExtra, sqldf, RODBC, dplyr)
+
+#special for this script
+p_load(data.table)
+
+options(scipen=10)
+```
+
+
+```{r define_input, echo=FALSE}
+
+# INPUT PARAMETERS ############################################################
+species <- c(@paramSpecies)
+y1 <- @paramYear1
+y2 <- @paramYear2
+cruise <- c(@paramCruise)
+trip <- c(@paramCruise)
+include <- @paramInclude
+images <- readRDS(paste0("<dfad-path>/image_paths/", species, ".rds"))
+
+# Paramters to use in R
+# species <- c("RSP") #"SIL", "TOR", "RSP"
+# y1 <- 2023
+# y2 <- 2023
+# cruise <- c("IESNS", "EISSNS")
+# trip <- c(1)
+# include <- "T"
+# images <- readRDS(paste0("//fishline.dtuaqua.dk/dfad-share/image_paths/", species, ".rds"))
+
+## format ture false
+if (is.null(include))
+  include <- FALSE
+  
+include <- ifelse(include == "T", TRUE, FALSE)
+```
+
+```{r import_data, echo=FALSE, cache = FALSE}
+channel <- odbcConnect("FishLineDW")
+
+if (identical(cruise, character(0))) {
+
+  animal <- sqlQuery(channel, paste("SELECT
+       [year]
+      ,[cruise]
+      ,[trip]
+      ,[station]
+      ,[dateGearStart]
+      ,[quarterGearStart]
+      ,[dfuArea]
+      ,[statisticalRectangle]
+      ,[speciesCode]
+      ,[individNum]
+      ,[animalId]
+      ,[sexCode]
+      ,[number]
+      ,[length]
+      ,[weight]
+      ,[sizeSortingEU]
+      ,[representative]
+      ,[number]
+      ,[maturityIndex]
+      ,[maturityIndexMethod]
+  FROM    [FishLineDW].[dbo].[Animal]
+  WHERE     (animalId IN ('",paste0(images$animalId,collapse="','"), "'))
+  " ,sep = ""))
+    
+} else {
+  
+  animal <- sqlQuery(channel, paste("SELECT
+       [year]
+      ,[cruise]
+      ,[trip]
+      ,[station]
+      ,[dateGearStart]
+      ,[quarterGearStart]
+      ,[dfuArea]
+      ,[statisticalRectangle]
+      ,[speciesCode]
+      ,[individNum]
+      ,[animalId]
+      ,[sexCode]
+      ,[number]
+      ,[length]
+      ,[weight]
+      ,[sizeSortingEU]
+      ,[representative]
+      ,[number]
+      ,[maturityIndex]
+      ,[maturityIndexMethod]
+  FROM    [FishLineDW].[dbo].[Animal]
+  WHERE     (year between ",y1," and ",y2," ) AND
+            (cruise IN ('",paste0(cruise,collapse="','"), "')) AND
+            (trip IN ('",paste0(trip,collapse="','"), "')) AND
+            (speciesCode IN ('",paste0(species,collapse="','"), "'))
+  " ,sep = ""))
+  
+}
+
+#attach ages
+age <- sqlQuery(channel, paste("SELECT
+       [animalId]
+      ,[age]
+      ,[agePlusGroup]
+      ,[otolithReadingRemark]
+      ,[genetics]
+  FROM      [FishLineDW].[dbo].[Age]
+  WHERE     (animalId IN (",paste(animal$animalId,collapse = ","),"))
+  " ,sep = ""))
+  
+animal <- merge(animal, age, by = c("animalId"), all.x = T)
+close(channel)
+  
+
+```
+
+
+```{r data prep, include=FALSE}
+
+#merge image names and screen for duplicates and multiple prep methods
+out <- merge(animal, images, by = "animalId", all.x = include)
+
+images_dubs <- out$image_name[! is.na(out$image_name) & 
+                                duplicated(out$image_name)]
+out$images_dublicated <- ifelse(out$image_name %in% images_dubs, 1, 0)
+
+more_prep <- out$animalId[duplicated(out$animalId) &
+                          ! duplicated(out$image_name)]
+
+out$more_preperations_same_fish <- ifelse(out$animalId %in% more_prep, 1, 0)
+
+
+if (! identical(y1, character(0)) & ! identical(y2, character(0)) & 
+    identical(cruise, character(0)))
+    out <- out[out$year >= y1 & out$year <= y2, ]
+
+
+```
+
+\thispagestyle{empty}
+
+\vspace*{1cm}
+
+\textbf{\huge Otolith Image Search}
+
+\vspace*{1.5cm}
+
+\textcolor{gray}{\large Information Put In:}\
+\begin{itemize}
+  \item \textcolor{gray}{\large Species: `r species`}
+  \item \textcolor{gray}{\large Years: `r y1` to `r y2`}
+  \item \textcolor{gray}{\large Cruise: `r cruise`}
+  \item \textcolor{gray}{\large Include "individFisk" Without images: `r include`}
+\end{itemize}
+\vspace*{2cm}
+
+
+```{r reporting, echo=FALSE, results='asis', cache=FALSE, message=FALSE, warning=FALSE,}
+
+if (nrow(data.frame(out)) == 0) {
+  
+  txt <- "No Images Found In Your Search"
+  
+  #Make table
+  print(txt %>% 
+      cell_spec(color = "red", font_size = 12, bold = T) %>%
+      kbl(booktabs = T, escape = F, col.names = NULL)  %>%  
+      kable_styling(latex_options = c("hold_position")) %>%
+       column_spec(1, width = "15cm"))
+  
+} else {
+  
+  n_animals <- length(unique(out$animalId))
+  n_images <- length(out$image_name[!is.na(out$image_name)])
+  n_duplicates <- length(images_dubs)
+  n_prep <- length(more_prep)
+  
+  txt <- paste0(n_animals, " Individual fish found, with ", 
+                n_images, " images, ",
+                n_duplicates,  " duplicated images and ",
+                n_prep, " images with multiple preperation methods")
+  
+  #Make table
+  print(txt %>% 
+      cell_spec(color = "blue", font_size = 12, bold = T) %>%
+      kbl(booktabs = T, escape = F, col.names = NULL)  %>%  
+      kable_styling(latex_options = c("hold_position")) %>%
+       column_spec(1, width = "15cm"))
+  
+  write.csv(out, paste0(species, "_images_", format(Sys.Date(), "%d%m%y"), ".csv"),
+            quote = FALSE, row.names = FALSE, na = '')
+}
+
+
+```
+
+
