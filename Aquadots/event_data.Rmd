@@ -30,13 +30,13 @@ p_load(data.table, sm, ggplot2, ggrepel, dbscan, plyr)
 
 ```{r set_parameters, include=FALSE}
 # 
-yr <- c(@paramYear)
-species <- @paramSpecies
-eventId <- @paramEventId
+# eventType <- @paramEventType
+# species <- @paramSpecies
+# eventId <- @paramEventId
 
-# yr <- c(2024)
-# species <- c("BRS")
-# eventId <- "49"
+eventType <- 3
+species <- "TBM"
+eventId <- 36
 
 ```
 
@@ -159,7 +159,7 @@ if (nrow(age) != 0){
     other$quarter <- quarter(other$catchDate)
     other$individNum <- NA
     
-    out <- rbind.fill(out, other)
+    out <- plyr::rbind.fill(out, other)
   }
     
 }  else {
@@ -188,7 +188,7 @@ if (nrow(age) != 0){
                         .before = edgeStructure)
 
  
-  write.csv(out, paste0("all_data_event_", eventId, format(Sys.Date(), "%d%m%y"), ".csv"),
+  write.csv(out, paste0("all_data_event_", eventId, "_", format(Sys.Date(), "%d%m%y"), ".csv"),
               quote = FALSE, row.names = FALSE, na = '') 
   
   #wide format
@@ -199,7 +199,7 @@ if (nrow(age) != 0){
   dat <- dcast(df4, animalId + year + cruise + trip + station + individNum 
                ~ ageReadName_SD, value.var = c("age_SD", "AQ_SD", "edgeStructure", "comment_SD"))
 
-  write.csv(dat, paste0("age_data_event_", eventId, format(Sys.Date(), "%d%m%y"), ".csv"),
+  write.csv(dat, paste0("age_data_event_", eventId, "_", format(Sys.Date(), "%d%m%y"), ".csv"),
               quote = FALSE, row.names = FALSE, na = '') 
 
 
@@ -213,10 +213,10 @@ if (nrow(age) != 0){
 
 \textcolor{gray}{\LARGE  The following was used as input}\
 
-\textcolor{gray}{\LARGE  years: `r yr`}\
+\textcolor{gray}{\LARGE  eventType: `r eventType`}\
 
 \textcolor{gray}{\LARGE  Species: `r species`}\
 
-\textcolor{gray}{\LARGE  Event: `r eventId`}\
+\textcolor{gray}{\LARGE  eventId: `r eventId`}\
 
 
