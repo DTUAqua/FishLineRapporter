@@ -1,0 +1,1172 @@
+---
+fontsize: 11pt
+geometry: top=2cm, bottom=2cm, left=1.5cm, right=1.5cm,headsep=1cm
+header-includes:
+- \usepackage[utf8]{inputenc}
+- \usepackage{fancyhdr}
+- \pagestyle{fancy}
+- \fancyfoot{}
+- \usepackage{ragged2e}
+- \linespread{1.15}
+- \usepackage{float}
+- \usepackage{lastpage}
+output: pdf_document
+---
+
+```{r set_libraries, include=FALSE, warning=FALSE}
+
+#Libraries used in the r code
+if (!require(pacman)){
+  install.packages("pacman", repos="http://ftp.ussg.iu.edu/CRAN/")
+  library(pacman)
+}
+p_load(kableExtra, sqldf, RODBC, dplyr)
+
+#special for this script
+p_load(data.table, lubridate, plyr, suncalc, ggplot2, sm, ggrepel, dbscan, zip)
+
+options(scipen=10)
+```
+
+
+```{r define_input, echo=FALSE}
+
+# INPUT PARAMETERS ############################################################
+
+# y1 <- @paramYear1
+# y2 <- @paramYear2
+# cruise <- gsub("_.*", "", c(@paramCruise))
+# species <- c(@paramSpecies)
+# trip <- gsub(".*_", "", c(@paramCruise))
+# path <-""
+
+# Paramters to use in R
+y1 <- 2025
+y2 <- 2025
+cruise <- c("BITS-2", "KASU-2") #Tobisskrabetogt AH Tobisskrabetogt REY
+species <- NULL
+trip <- c(1)
+path <- "Q:/50-radgivning/02-mynd/DATRAS/BITS/"
+
+```
+
+
+```{r get data, include=FALSE}
+
+## measured variables HH 
+channel <- odbcConnect("FishLineDW")
+
+aphia_key <- sqlQuery(channel, paste("SELECT
+       [speciesCode]
+      ,[aphiaID]
+  FROM      [FishLineDW].[dbo].[L_Species]
+  WHERE     speciesCode NOT IN ('INV', 'DTO', 'AFX', 'AF1', 'AF2', 'AF3',
+                                'AF4', 'AF5', 'AAA', 'AAG', 'ANA',
+                                'ANM', 'FED', 'SKL', 'TAN', 'UBS')
+  " ,sep = ""))
+
+maturity_key <- sqlQuery(channel, paste("SELECT
+       [maturityId]
+      ,[maturityIndex]
+      ,[maturityIndexMethod]
+      ,[description]
+      ,[maturitySMSF]
+  FROM [FishLine].[dbo].[Maturity]
+  " ,sep = ""))
+
+if (is.null(species))
+  species <- aphia_key$speciesCode
+
+station <- sqlQuery(channel, paste("SELECT
+       [tripId]
+      ,[year]
+      ,[cruise]
+      ,[trip]
+      ,[station]
+      ,[dateGearStart]
+      ,[quarterGearStart]
+      ,[fishingtime]
+      ,[latPosStartDec]
+      ,[lonPosStartDec]
+      ,[latPosEndDec]
+      ,[lonPosEndDec]
+      ,[statisticalRectangle]
+      ,[courseTrack]
+      ,[distancePositions]
+      ,[depthAvg]
+      ,[gearType]
+      ,[gearQuality]
+      ,[haulType]
+      ,[hydroStnRef]
+      ,[netOpening]
+      ,[wireLength]
+      ,[otterBoardDist]
+      ,[wingSpread]
+      ,[haulSpeedBot]
+      ,[haulSpeedWat]
+      ,[windDirection]
+      ,[windSpeed]
+      ,[temperatureSrf]
+      ,[temperatureBot]
+      ,[salinitySrf]
+      ,[salinityBot]
+      ,[meshSize]
+      ,[thermoCline]
+      ,[thermoClineDepth]
+      ,[haulDirection]
+      ,[currentDirectionSrf]
+      ,[currentSpeedSrf]
+      ,[currentDirectionBot]
+      ,[currentSpeedBot]
+      ,[waveDirection]
+      ,[waveHeigth]
+      ,[depthAveGear]
+      ,[remark]
+  FROM      [FishLineDW].[dbo].[Sample]
+  WHERE     (year between ",y1," and ",y2," ) AND
+            (cruise IN ('",paste0(cruise,collapse="','"), "')) AND
+            (trip IN ('",paste0(trip,collapse="','"), "'))
+  " ,sep = ""))
+
+id <- unique(station$tripId)
+remark <- sqlQuery(channel, paste("SELECT
+       [tripId]
+      ,[station]
+      ,[gearRemark]
+  FROM      [FishLine].[dbo].[Sample]
+  WHERE     (tripId IN ('",paste0(id,collapse="','"), "'))
+  " ,sep = ""))
+
+station <- merge(station, remark)
+
+ship <- sqlQuery(channel, paste("SELECT
+       [year]
+      ,[cruise]
+      ,[trip]
+      ,[platform1]
+  FROM      [FishLineDW].[dbo].[Trip]
+  WHERE     (year between ",y1," and ",y2," ) AND
+            (cruise IN ('",paste0(cruise,collapse="','"), "')) AND
+            (trip IN ('",paste0(trip,collapse="','"), "'))
+  " ,sep = ""))
+
+
+## measured variables HL 
+
+tot_catch <- sqlQuery(channel, paste("SELECT
+       [year]
+      ,[cruise]
+      ,[trip]
+      ,[station]
+      ,[speciesCode]
+      ,[sexCode] AS speciesList_sexCode
+      ,[weightSubSample]
+      ,[WeightTotal]
+      ,[numberSubSample]
+      ,[numberTotal]
+      ,[sizeSortingDFU]
+  FROM      [FishLineDW].[dbo].[SpeciesListRaised]
+  WHERE     (year between ",y1," and ",y2," ) AND
+            (cruise IN ('",paste0(cruise,collapse="','"), "')) AND
+            (trip IN ('",paste0(trip,collapse="','"), "')) AND
+            (speciesCode IN ('",paste0(species,collapse="','"), "'))
+  " ,sep = ""))
+
+len_dist <- sqlQuery(channel, paste("SELECT
+       [year]
+      ,[cruise]
+      ,[trip]
+      ,[station]
+      ,[speciesCode]
+      ,[speciesList_sexCode]
+      ,[length]
+      ,[numberSumSamplePerLength]
+      ,[ovigorous]
+      ,[sizeSortingDFU]
+  FROM      [FishLineDW].[dbo].[AnimalRaised]
+  WHERE     (year between ",y1," and ",y2," ) AND
+            (cruise IN ('",paste0(cruise,collapse="','"), "')) AND
+            (trip IN ('",paste0(trip,collapse="','"), "')) AND
+            (speciesCode IN ('",paste0(species,collapse="','"), "'))
+  " ,sep = ""))
+
+
+## measured variables CA
+
+#Only takes "individ fisk" ##
+animal <- sqlQuery(channel, paste("SELECT
+       [year]
+      ,[cruise]
+      ,[trip]
+      ,[station]
+      ,[speciesCode]
+      ,[animalId]
+      ,[sexCode]
+      ,[number]
+      ,[length]
+      ,[weight]
+      ,[representative]
+      ,[maturityIndex]
+      ,[maturityIndexMethod]
+      ,[parasiteCode]
+      ,[weightLiver]
+      ,[stomachStatusFirstEvaluation]
+  FROM      [FishLineDW].[dbo].[Animal]
+  WHERE     (year between ",y1," and ",y2," ) AND
+            (cruise IN ('",paste0(cruise,collapse="','"), "')) AND
+            (trip IN ('",paste0(trip,collapse="','"), "')) AND
+            (individNum != 0) AND
+            (speciesCode IN ('",paste0(species,collapse="','"), "'))
+  " ,sep = ""))
+
+  
+age <- sqlQuery(channel, paste("SELECT
+       [animalId]
+      ,[age]
+      ,[agePlusGroup]
+      ,[otolithReadingRemark]
+      ,[genetics]
+  FROM      [FishLineDW].[dbo].[Age]
+  WHERE     (animalId IN (",paste(animal$animalId,collapse = ","),"))
+  " ,sep = ""))
+
+
+stomach <- sqlQuery(channel, paste("SELECT
+       [animalId]
+      ,[referenceName]
+  FROM       [FishLineDW].[dbo].[R_AnimalReference]
+  WHERE     (animalId IN (",paste(animal$animalId,collapse = ","),")) AND
+            (referenceName IN ('TOM', 'BRÆK'))
+  " ,sep = ""))
+
+
+close(channel)
+```
+
+
+```{r exclude test 0, include=FALSE}
+
+## exclude test 0 length hauls done in 2025
+exclude <- c(16, 17, 24, 27, 55, 83, 145) 
+  
+station <- station[! (station$station %in% exclude & 
+                        station$cruise == "BITS-1" &
+                        station$year == 2025), ]
+  
+tot_catch <- tot_catch[! (tot_catch$station %in% exclude &
+                          tot_catch$cruise == "BITS-1" &
+                          tot_catch$year == 2025), ]
+  
+len_dist <- len_dist[! (len_dist$station %in% exclude &
+                        len_dist$cruise == "BITS-1" &
+                        len_dist$year == 2025), ]
+  
+animal <- animal[! (animal$station %in% exclude &
+                    animal$cruise == "BITS-1" &
+                    animal$year == 2025), ]
+  
+
+```
+
+```{r Temporary format of haulshortening, include=FALSE}
+
+station$comment <- ifelse(station$cruise %like% "KASU", 
+                          station$gearRemark, station$remark)
+
+station$comment <- tolower(station$comment)
+station$comment <- regmatches(station$comment, 
+                              gregexpr("Kode 1|kode 2|kode 3|kode 4|kode 5|kode 6|kode 7|kode 8", 
+                                       station$comment))
+station$comment <- as.character(station$comment)
+station[station$comment == "kode 2" & station$fishingtime > 29, 
+        "comment"] <- "character(0)"
+
+station$ReasonHaulDisruption <- as.numeric(gsub("character(0)|kode ", "", station$comment))
+
+```
+
+```{r HH, include=FALSE}
+## create HH
+hh <- merge(station, ship, by = c("year", "cruise", "trip"))
+
+## Calculated variable HH
+#consecutive haul numbers, for each cruise individually
+hh$dummy <- paste0(hh$year, " ", hh$cruise, " ", hh$trip)
+fun <- function(i) {
+  aa <- hh[hh$dummy == unique(hh$dummy)[i], ]
+  aa <- aa[order(aa$station), ]
+  aa$HaulNo <- 1:nrow(aa)
+  
+  aa
+}
+hh <- plyr::rbind.fill(lapply(1:length(unique(hh$dummy)), fun))
+
+#convert to the reported timezone (UTC), and assign sunset sunrise, and Day night
+hh$dateGearStart <- force_tz(hh$dateGearStart, tzone = "UTC")
+hh[, c("sunrise", "sunset")] <- getSunlightTimes(data = data.frame(date = as.Date(hh$dateGearStart), 
+                                                                   lat = hh$latPosEndDec, 
+                                                                   lon = hh$lonPosEndDec),
+                                                 tz = "UTC", keep = c("sunrise", "sunset"))[, c("sunrise", "sunset")]
+
+hh$DayNight <- fifelse(hh$dateGearStart > (hh$sunrise - (15*60)) &
+                                 hh$dateGearStart < (hh$sunset + (15*60)), "D", "N")
+
+
+# DepthStratum (only for BITS/KASU)
+hh$DepthStratum <- ifelse(hh$cruise %like% "BITS|KASU", 
+                           as.character(cut(round(hh$depthAvg), 
+                                            c(seq(0, 120, by = 20), 200)-0.1, c(8:14))),
+                           NA)
+
+# times of hauling
+hh$Month <- month(hh$dateGearStart)
+hh$day <- day(hh$dateGearStart)
+hh$TimeShot <- strftime(hh$dateGearStart, format="%H%M", tz = "UTC")
+
+#distance in m
+hh$Distance <- ifelse(hh$platform1 == "DANA" & ! is.na(hh$courseTrack), 
+                      hh$courseTrack, round(hh$distancePositions*1000/0.539612))
+
+
+## Gear specific information
+
+#gear for Havfisken is different but named the same...
+hh[hh$cruise %like% "KASU", "gearType"] <- "TV3S"
+
+#same gear specs but different names...
+hh[hh$gearType %like% "GOV", "gearType"] <- "GOV"
+hh[hh$gearType %like% "JTS610", "gearType"] <- "JTDS"
+hh[hh$gearType %like% "DK", "gearType"] <- "DK"
+
+# no kite for GOV since many years (Buoyancy effect of Vonin flyers not known)
+# JTS: 152 floats a 2.49 kg in 3Q2025
+# WarpDen (1.5817 set to 2 because DATRAS does not allow decimals
+gear_info <- data.frame(gearType = c("TV3", "TV3ROC", "Expo", "AKU", "TV3S", "GOV", "JTDS", "DK"),
+                        Gear = c("TVL", "TVL", "EXP", "TVL", "TVS", "GOV", "JTDS", "DSD"),
+                        DoorType = c("T", "T", "T", "T", NA, "P", "P", NA),
+                        GearEx = c("S", "R", "S", "S", "S", "S", "S", "S"),
+                        DoorSurface = c(4.4, 4.4, 4.4, 4.4, NA, 4.5, 4.5, NA),
+                        DoorWgt = c(520, 520, 520, 520, NA, 1250, 1250, NA),
+                        Buoyancy = c(213, 213, 213, 213, NA, 172, 378, NA),
+                        WarpDen = c(NA, NA, NA, NA, NA, 2, 2, NA),
+                        Warpdia = c(NA, NA, NA, NA, NA, 20, 20, NA),
+                        KiteDim = c(NA, NA, NA, NA, NA, NA, NA, NA),
+                        SweepLngt = c(NA, NA, NA, NA, NA, 60, 68, NA),
+                        GroundRopeWeight = c(NA, NA, NA, NA, NA, NA, 524, NA))
+
+hh <- merge(hh, gear_info, by = "gearType", all.x = T)
+
+
+## sweep length only for some cruises
+# differ for IBTS between GOV and JTS (called JTS610 in Fiskeline and JTDS in DATRAS)
+hh[hh$cruise %like% "BITS|KASU", "SweepLngt"] <- 75
+# hh[hh$cruise %like% "IBTS", "SweepLngt"] <- 60
+hh[hh$gearType %like% "110", "SweepLngt"] <- 110
+
+## pelagic trawling only
+hh$MinTrawlDepth <- ifelse(hh$gearType %in% c("TMX", "PTM", "OTM"), min(hh$depthAveGear), NA)
+hh$MaxTrawlDepth <- ifelse(hh$gearType %in% c("TMX", "PTM", "OTM"), max(hh$depthAveGear), NA)
+
+#if the they fish pelagic, which depth zone code
+hh$PelSampType <- ifelse(hh$gearType %in% c("TMX", "PTM", "OTM") & hh$depthAveGear < 500, 2, # or 1
+       ifelse(hh$gearType %in% c("TMX", "PTM", "OTM") & hh$depthAveGear > 500, 3, NA))
+
+
+## Corrections HH  
+# Ship code, correction
+ships <- data.frame(platform1 = c("DANA", "HAVFIS", "HAVFISKEN", "REYKJA", "SALLIN", "L526", "ARCTIC"),
+                    Ship  = c("26D4", "HAF", "26HF", "26RK", "26SB", "26BV", "26G1"))
+
+hh <- merge(hh, ships, by = "platform1", all.x = T)
+hh[is.na(hh$Ship), "Ship"] <- hh[is.na(hh$Ship), "platform1"]
+
+#special case for no oxygen stations
+hh$HaulVal <- ifelse(hh$gearType == "AKU" & 
+                       hh$cruise %like% "BITS|KASU", "N", hh$gearQuality)
+hh$DataType <- ifelse(hh$HaulVal=='N', "C", "R")
+
+#experimental haul type
+hh[! is.na(hh$haulType) & hh$haulType == "Y", "HaulVal"] <- "A"
+
+
+# thermocline ja nej til yes no
+hh$thermoCline[hh$thermoCline == "Ja"] <- "Y"
+hh$thermoCline[hh$thermoCline == "Nej"] <- "N"
+
+#ThermoClineDepth without decimals for DATRAS
+hh$thermoClineDepth <- round(hh$thermoClineDepth)
+
+#Lat lon with 4 decimals
+hh$latPosStartDec <- round(hh$latPosStartDec, digits=4)
+hh$lonPosStartDec <- round(hh$lonPosStartDec, digits=4)
+hh$latPosEndDec <- round(hh$latPosEndDec, digits=4)
+hh$lonPosEndDec <- round(hh$lonPosEndDec, digits=4)
+
+
+#add the cruise ices code
+hh$Survey <- NA
+hh[hh$cruise %in% c("BITS-1", "KASU-1"), "Survey"] <- "G2916"
+hh[hh$cruise %in% c("BITS-2", "KASU-2"), "Survey"] <- "G8863"
+hh[hh$cruise == "IBTS-1", "Survey"] <- "G1022"
+hh[hh$cruise == "IBTS-2", "Survey"] <- "G2829"
+hh[hh$cruise %like% "Tobiss", "Survey"] <- "D9376"
+
+## specific exeptions in HH
+
+# The sandeel dredge survey "Salling" in 2012 is a commercial  survey which we cannot use for scientific studies
+hh <- hh[!(hh$year == 2012 & hh$cruise == "Tobisskrabetogt S."),]
+
+
+```
+
+```{r HL, include=FALSE}
+##create hl
+
+#length distribution, fix if have been sexed individually, but not weight in sex-groups i.e no speciesList_sexCode, but two length records for same station and species
+setDT(len_dist)
+len_dist <- len_dist[ ,. (HLNoAtLngt = sum(numberSumSamplePerLength, na.rm = T)),
+                            by = .(year, cruise, trip, station, speciesCode, speciesList_sexCode, 
+                                   length, ovigorous, sizeSortingDFU)]
+
+len_dist$seq <- 1:nrow(len_dist)
+hl <- merge(tot_catch, len_dist, by = c("year", "cruise", "trip", "station", "speciesCode", 
+                                        "speciesList_sexCode", "sizeSortingDFU"))
+
+## attach aphia id
+hl <- merge(hl, aphia_key, by = "speciesCode", all.x = T)
+
+## attach station information 
+hl <- merge(hl, hh, by = c("year", "cruise", "trip", "station"))
+
+## other variables and code translations 
+#
+hl$SpecVal <- 1
+hl[is.na(hl$length), "SpecVal"] <- 4
+hl[hl$HaulVal == "I", "SpecVal"] <- 0
+
+#
+hl$SubFactor <- hl$WeightTotal/hl$weightSubSample 
+
+#
+hl$ovigorous[hl$ovigorous == "ja"] <- "E"
+hl$ovigorous[hl$ovigorous == "nej"] <- "B"
+
+#type of length measurment
+hl$LenMeasType <- 1
+
+hl[hl$speciesCode %in% c("AEU", "BAS", "BSS", "BSX", "CTL", "EBL", "EDC", "ILC", "LLV", "LOL", "LSP", "OBX", "OCV", "ROM", "SEA", "SEE", "SEO", "SER", "SOW", "SQL", "SQO", "TDS"), 
+   "LenMeasType"] <- 5
+
+hl[hl$speciesCode %in% c("AHM", "APP", "DRJ", "DVH", "FLK", "FRJ", "GRJ", "HRJ", "HYA", "MRJ", "MUK", "RJK", "RJX"), 
+   "LenMeasType"] <- 6
+
+hl[hl$speciesCode %in% c("TAK"), 
+   "LenMeasType"] <- 7
+
+
+##Corrections and exceptions in HL
+
+```
+
+```{r CA, include=FALSE}
+##create CA
+if (nrow(animal) != 0){
+
+#merge age and length data
+ca <- merge(animal, age, by = c("animalId"), all.x = T)
+ca <- merge(ca, stomach, by = c("animalId"), all.x = T)
+
+## attach aphia id
+ca <- merge(ca, aphia_key, by = "speciesCode", all.x = T)
+
+## attach station information 
+ca <- merge(ca, hh, by = c("year", "cruise", "trip", "station"))
+
+## other variables and code translations 
+#maturity scales, all to be translated to - OLD - ices 6 step schale
+ca <- merge(ca, maturity_key, by = c("maturityIndexMethod", "maturityIndex"), all.x = T)
+
+######## special for the tobisskrabetogt
+tobis_scale <- maturity_key[maturity_key$maturityIndexMethod == "I", ]
+tobis_scale$maturityTobis <- tobis_scale$maturityIndex + 60
+
+ca[ca$cruise %like% "Tobisskrabetogt", "maturitySMSF"] <- 
+  substr(ca[ca$cruise %like% "Tobisskrabetogt", "maturitySMSF"], 1, 1)
+
+ca <- merge(ca, tobis_scale[, c("maturitySMSF", "maturityTobis")], all.x = T)
+
+ca[ca$cruise %like% "Tobisskrabetogt", "maturitySMSF"] <- 
+  ca[ca$cruise %like% "Tobisskrabetogt", "maturityTobis"]
+
+##########
+
+
+#plus group
+ca[! is.na(ca$agePlusGroup), "PlusGr"] <- "+"
+
+#stomach
+ca$StomSamp <- "N"
+
+ca[ca$year < 2024 & 
+     ! is.na(ca$referenceName), "StomSamp"] <- "Y"
+
+ca[ca$year > 2024 & 
+     ! is.na(ca$stomachStatusFirstEvaluation) &
+     ca$stomachStatusFirstEvaluation == "Hjembragt", "StomSamp"] <- "Y"
+
+ca[ca$year > 2021 & ca$year < 2024 & 
+     ca$speciesCode == "COD" &
+     ca$length >= 150 &
+     ca$cruise %like% "BIST", "StomSamp"] <- "Y"
+
+ca[(ca$year == 2024 |
+     (ca$year == 2025 & ca$quarterGearStart == 2)) &
+     ca$speciesCode == "COD|PGH" &
+     ca$cruise %like% "BITS" & ca$genetics == 1, "StomSamp"] <- "Y"
+
+ca[(ca$year == 2024 |
+     (ca$year == 2025 & ca$quarterGearStart == 2)) &
+     ca$speciesCode == "COD" &
+     ca$cruise %like% "KASU" & 
+     ca$length >= 150, "StomSamp"] <- "Y"
+
+
+#genetics
+ca$GenSamp <- ifelse(ca$genetics == 1, "Y", "N")
+
+#aqe score translate
+ca$OtGrading <- ifelse(ca$otolithReadingRemark == "AQ3_QA", "4", substr(ca$otolithReadingRemark, 3,3))
+
+#parasites flag
+ca[! is.na(ca$parasiteCode), "ParSamp"] <- "Y"
+ca[ca$parasiteCode %in% c(0,3), "ParSamp"] <- "N"
+
+##Corrections and exeptions in CA
+ca[!is.na(ca$sexCode) & ca$sexCode == "T", "sexCode"] <- NA
+
+ca <- ca[ca$speciesCode != "THS", ]
+ca <- ca[ca$speciesCode != "STB", ]
+
+}
+```
+
+
+```{r Datras format, include=FALSE}
+## HH
+
+HH <- data.frame(RecordHeader = "HH",
+                 Quarter = hh$quarterGearStart,
+                 Country = "DK",
+                 Platform = hh$Ship,
+                 Gear = hh$Gear,
+                 SweepLength = hh$SweepLngt,
+                 GearExceptions = hh$GearEx,
+                 DoorType = hh$DoorType,
+                 StationName = hh$station,
+                 HaulNumber = hh$HaulNo,
+                 Year = hh$year,
+                 Month = hh$Month,
+                 Day = hh$day,
+                 StartTime = hh$TimeShot,
+                 DepthStratum = hh$DepthStratum,
+                 HaulDuration = round(hh$fishingtime),
+                 DayNight = hh$DayNight,
+                 ShootLatitude = round(hh$latPosStartDec, 4),
+                 ShootLongitude = round(hh$lonPosStartDec, 4),
+                 HaulLatitude = round(hh$latPosEndDec, 4),
+                 HaulLongitude = round(hh$lonPosEndDec, 4),
+                 StatisticalRectangle = hh$statisticalRectangle,
+                 BottomDepth = round(hh$depthAvg),
+                 HaulValidity = hh$HaulVal,
+                 HydrographicStationID = hh$hydroStnRef,
+                 StandardSpeciesCode = 1,
+                 BycatchSpeciesCode = 1,
+                 DataType = hh$DataType,
+                 Netopening = round(hh$netOpening, digits = 1),
+                 Rigging = NA,
+                 Tickler = NA,
+                 Distance = hh$Distance,
+                 WarpLength = hh$wireLength,
+                 WarpDiameter = hh$Warpdia,
+                 WarpDensity = hh$WarpDen,
+                 DoorSurface = hh$DoorSurface,
+                 DoorWeight = hh$DoorWgt,
+                 DoorSpread = hh$otterBoardDist,
+                 WingSpread = hh$wingSpread,
+                 Buoyancy = hh$Buoyancy,
+                 KiteArea = hh$KiteDim,
+                 GroundRopeWeight = hh$GroundRopeWeight,
+                 TowDirection = hh$haulDirection,
+                 SpeedGround = hh$haulSpeedBot,
+                 SpeedWater = hh$haulSpeedWat,
+                 SurfaceCurrentDirection = hh$currentDirectionSrf,
+                 SurfaceCurrentSpeed = hh$currentSpeedSrf,
+                 BottomCurrentDirection = hh$currentDirectionBot,
+                 BottomCurrentSpeed = hh$currentSpeedBo,
+                 WindDirection = hh$windDirection,
+                 WindSpeed = hh$windSpeed,
+                 SwellDirection = hh$waveDirection,
+                 SwellHeight = hh$waveHeigth,
+                 SurfaceTemperature = hh$temperatureSrf,
+                 BottomTemperature = hh$temperatureBot,
+                 SurfaceSalinity = hh$salinitySrf,
+                 BottomSalinity = hh$salinityBot,
+                 ThermoCline = hh$thermoCline,
+                 ThermoClineDepth = hh$thermoClineDepth,
+                 CodendMesh = hh$meshSize,
+                 SecchiDepth = NA,
+                 Turbidity = NA,
+                 TidePhase = NA,
+                 TideSpeed = NA,
+                 PelagicSamplingType = hh$PelSampType,
+                 MinTrawlDepth = hh$MinTrawlDepth,
+                 MaxTrawlDepth = hh$MaxTrawlDepth,
+                 SurveyIndexArea = NA,
+                 Survey = hh$Survey,
+                 EDMO = 2195,
+                 ReasonHaulDisruption = hh$ReasonHaulDisruption)
+
+#coerce NA to -9 according to format
+HH[is.na(HH)] <- "-9"
+
+## HL
+HL <- data.frame(RecordHeader = "HL",
+                 Quarter = hl$quarterGearStart,
+                 Country = "DK",
+                 Platform = hl$Ship,
+                 Gear = hl$Gear,
+                 SweepLength = hl$SweepLngt,
+                 GearExceptions = hl$GearEx,
+                 DoorType = hl$DoorType,
+                 StationName = hl$station,
+                 HaulNumber = hl$HaulNo,
+                 Year = hl$year,
+                 SpeciesCodeType = "W",
+                 SpeciesCode = hl$aphiaID,
+                 SpeciesValidity = hl$SpecVal,
+                 SpeciesSex = hl$speciesList_sexCode,
+                 TotalNumber = hl$numberTotal,
+                 SpeciesCategory = 1,
+                 SubsampledNumber = hl$numberSubSample,
+                 SubsamplingFactor = hl$SubFactor,
+                 SubsampleWeight = round(hl$weightSubSample*1000),
+                 SpeciesCategoryWeight = round(hl$WeightTotal*1000),
+                 LengthCode = ".",
+                 LengthClass = hl$length,
+                 NumberAtLength = hl$HLNoAtLngt,
+                 DevelopmentStage = hl$ovigorous,
+                 LengthType = hl$LenMeasType,
+                 Survey = hl$Survey)
+
+#coerce NA to -9 according to format
+HL[is.na(HL)] <- "-9"
+
+if (nrow(animal) == 0){
+  CA <- c()
+}else{
+    
+##  CA  
+CA <- data.frame(RecordHeader = "CA",
+                 Quarter = ca$quarterGearStart,
+                 Country = "DK",
+                 Platform = ca$Ship,
+                 Gear = ca$Gear,
+                 SweepLength = ca$SweepLngt,
+                 GearExceptions = ca$GearEx,
+                 DoorType = ca$DoorType,
+                 StationName = ca$station,
+                 HaulNumber = ca$HaulNo,
+                 Year = ca$year,
+                 SpeciesCodeType = "W",
+                 SpeciesCode = ca$aphiaID,
+                 AreaType = 0,
+                 AreaCode = ca$statisticalRectangle,
+                 LengthCode = ".",
+                 LengthClass = ca$length,
+                 IndividualSex = ca$sexCode,
+                 IndividualMaturity = ca$maturitySMSF,
+                 AgePlusGroup = ca$PlusGr,
+                 IndividualAge = ca$age,
+                 NumberAtLength = ca$number,
+                 IndividualWeight = ca$weight*1000,
+                 MaturityScale = ifelse(ca$cruise %like% "Tobisskrabetogt",
+                                        "M6", "SMSF"),
+                 FishID = ca$animalId,
+                 GeneticSamplingFlag = ca$GenSamp,
+                 StomachSamplingFlag = ca$StomSamp,
+                 AgeSource = "otolith",
+                 AgePreparationMethod = NA,
+                 OtolithGrading = ca$OtGrading,
+                 ParasiteSamplingFlag = ca$ParSamp,
+                 LiverWeight = round(ca$weightLiver,2),
+                 Survey = ca$Survey)
+
+#coerce NA to -9 according to format
+CA[is.na(CA)] <- "-9"
+}
+```
+
+```{r outputs, echo=FALSE, cache=FALSE, message=FALSE, warning=FALSE}
+
+nam <- format(Sys.Date(),"%d%m%y")
+
+if (length(cruise) < 4)
+  nam <- paste0(gsub(", | ", "_", toString(cruise)), "_", y1, "_", y2, "_", nam)
+
+##individual files
+write.table(HH, paste0(path, "HH_", nam, ".csv"), 
+            row.names = F, quote = F, sep = ",")
+write.table(HL, paste0(path, "HL_", nam, ".csv"), 
+            row.names = F, quote = F, sep = ",", append = F)
+write.table(CA, paste0(path, "CA_", nam, ".csv"), 
+            row.names = F, quote = F, sep = ",", append = F)
+
+for (dum in unique(hh$dummy)) {
+    nam2 <- paste0(gsub(" ", "_", dum), "_", format(Sys.Date(),"%d%m%y"))
+    
+    ##unified header format
+    write.table(HH[which(hh$dummy == dum), ], 
+                paste0(path, nam2, ".csv"), 
+                row.names = F, quote = F, sep = ",")
+    write.table(HL[which(hl$dummy == dum), ], 
+                paste0(path, nam2, ".csv"), 
+                row.names = F, quote = F, sep = ",", append = T)
+    write.table(CA[which(ca$dummy == dum), ], 
+                paste0(path, nam2, ".csv"), 
+                row.names = F, quote = F, sep = ",", append = T)
+}
+
+
+#zip with unified header for the DATRAS package
+##unified header format
+write.table(HH, paste0(path, "DATRAS_", nam, ".csv"),
+            row.names = F, quote = F, sep = ",")
+write.table(HL, paste0(path, "DATRAS_", nam, ".csv"),
+            row.names = F, quote = F, sep = ",", append = T)
+write.table(CA, paste0(path, "DATRAS_", nam, ".csv"),
+            row.names = F, quote = F, sep = ",", append = T)
+
+zip::zip(paste0(path, "DATRAS_", nam, ".zip"),
+  files = paste0(path, "DATRAS_", nam, ".csv"),
+  include_directories = FALSE, mode = "cherry-pick")
+ 
+if (file.exists(paste0(path, "DATRAS_", nam, ".csv"))) 
+    file.remove(paste0(path, "DATRAS_", nam, ".csv"))
+ 
+```
+
+
+
+\thispagestyle{empty}
+
+\vspace*{1cm} 
+
+\textbf{\huge Data Kvalitets tjek af togter `r cruise`, i `r y1` til `r y2`}
+
+\vspace{1cm}   
+
+\tableofcontents
+
+\newpage
+\subsection{Tjek af HH data}
+```{r station_outlier, echo=FALSE, results='asis', cache=FALSE, message=FALSE, warning=FALSE, fig.width=12, fig.height=6}
+fun <- function(k) {
+  
+  samples <- hh[hh$dummy == unique(hh$dummy)[k], ]
+  
+  samples$knob = samples$distancePositions/(samples$fishingtime/60)
+  dat <- samples[ samples$gearQuality == "V" & samples$gearType != "AKU", ]
+  
+  lst <- c("fishingtime", "distancePositions", "knob")
+  
+  fun <- function(j) {
+    
+    i <- lst[j]
+    
+    ## Calculate the mean and sd
+    dat$var <- dat[, i]
+    smean <- mean(dat$var, na.rm = TRUE)
+    sds <-  sd(dat$var, na.rm = TRUE)
+    
+    ## Identify the cells with value greater than cutoff * sd (column wise)
+    dat$outlier <- ifelse(dat$var >  smean + (2 * sds) | dat$var <  smean - (3 * sds), "Yes", "No")
+    
+    # exeptions
+    dat$outlier <- ifelse(i == "knob" & (dat$var < smean + 2 | dat$var > smean - 1), "No", dat$outlier)
+    
+    ## lav pæne titler
+    ii <- gsub("fishingtime", "Fiske tid [min]", i)
+    ii <- gsub("distancePositions", "Træk distance [Nm]", ii)
+    ii <- gsub("knob", "Træk Hastighed [kn]", ii)
+    
+    #create headder
+    cat(paste0("\n\n### ", ii, " - ", unique(hh$dummy)[k],"\n"))
+    
+    p1 <- ggplot(dat, aes(x = as.factor(station), y = var, color = outlier)) +
+      geom_point()+
+      theme_bw()+
+      ylab(ii)+
+      xlab("Station")+  
+      scale_color_manual(name='Outlier',
+                         breaks=c('Yes', 'No'),
+                         values=c('Yes'='red', 'No'='blue'))+
+      theme(axis.text = element_text(size=14),
+            legend.text = element_text(size=14),
+            axis.text.x=element_blank())
+    
+    #plot the plot
+    plot(p1)
+    
+    #get the outliers for later table
+    out <- dat[dat$outlier == "Yes", ]
+    
+    if (nrow(out) > 0)
+      out$type <- ii
+    
+    #state the output for the function
+    out
+    
+  } 
+  temp<-lapply(1:length(lst), fun) #function to get data and run the loop/function
+  outliers<-data.frame(do.call("rbind", temp))
+} 
+hh_outliers <- plyr::rbind.fill(lapply(1:length(unique(hh$dummy)), fun))
+ 
+```
+
+\newpage
+\subsection{Tabel af HH Outliers}
+```{r ,echo=FALSE, results='asis', cache=FALSE, message=FALSE, warning=FALSE}
+
+## make a table of outliers found above, if any.
+if (nrow(hh_outliers) > 0){
+  
+  setDT(hh_outliers)
+  out_outliers <- hh_outliers[,. (type = toString(unique(type))),
+                           by = .(year, cruise, trip, station)]
+
+  
+  print(out_outliers %>%
+         kbl(escape = F, longtable = T, caption = "Trip outliers", 
+             booktabs = T, linesep = "", row.names = F,    
+             col.names = c("År", "Togt", "Tur", "Station", "Outlier Type"), align = "l") %>%
+         row_spec(0, bold = TRUE) %>%
+         kable_styling(latex_options = c("striped", "hold_position")) %>%
+         column_spec(1:4, width = "1.5cm") %>%
+         column_spec(5, width = "10cm")
+       )
+  
+} else {
+  
+  text<-c("Ingen outliers fundet på trækniveau")
+  #Make table
+  print(text %>% 
+      cell_spec(color = "green", font_size = 15, bold = T) %>%
+      kbl(booktabs = T, escape = F, col.names = NULL)  %>%  
+      kable_styling(latex_options = c("hold_position")) 
+  )
+}  
+
+```
+
+\newpage
+\subsection{Plots af HL data}
+```{r ,echo=FALSE, results='asis', cache=FALSE, message=FALSE, warning=FALSE, fig.width=12, fig.height=6}
+
+#Længder i ejrep som ikke er i rep
+len <- data.table(animal[animal$representative == "nej", ])
+len <- len[ ,. (length = unique(length)/10,
+                type = "ejRep"),
+            by = .(year, cruise, trip, station, speciesCode)]
+
+len2 <- data.table(len_dist)
+len2 <- len2[ ,. (length = unique(length)/10,
+                  type2 = "rep"),
+            by = .(year, cruise, trip, speciesCode, station)]
+
+len <- merge(len, len2, by = c("year", "cruise", "trip", "station", 
+                               "speciesCode", "length"), all.x = T)
+
+ejrep <- len[is.na(len$type2), ]
+
+if (nrow(ejrep) > 0){
+  
+  cat(paste0("\n\n### Længder i ej-rep som ikke er i rep/ længdefordelingen \n"))
+  
+  print(ejrep[, 1:6] %>%
+         kbl(escape = F, longtable = T, caption = "Manglende rep Længder", 
+             booktabs = T, linesep = "", row.names = F,    
+             col.names = c("År", "Togt", "Tur", "Station", "Art", "Længde"), align = "l") %>%
+         row_spec(0, bold = TRUE) %>%
+         kable_styling(latex_options = c("striped", "hold_position")) %>%
+         column_spec(1:6, width = "2cm")
+  )
+  
+  
+}
+
+  
+species2 <- sort(unique(hl$speciesCode))
+fun <- function(kk) {
+    
+  sp <- species2[kk]
+  dat <- setDT(hl[hl$speciesCode == sp & ! is.na(hl$length), ])  
+    
+  if (nrow(dat) < 5){
+    out_outliers <- c()
+  } else {
+    
+    #create headder
+    cat(paste0("\n\n### ",  sp,"\n"))
+    # get the frequency of age by length
+  
+    x_range <- round_any(seq(range(dat$length)[1], range(dat$length)[2], length.out = 5), 10)
+    # Stacked barplot with multiple groups
+    p2 <- ggplot(dat, aes(x=length, y=HLNoAtLngt)) +
+     geom_bar(stat="identity")+
+     theme_bw() +
+     labs(x = "Længde [mm]", y = "Frekvens [antal")+
+     ggtitle(paste0("Længdefrekvens af ", sp))+
+     theme(plot.title = element_text(hjust = 0.5))+
+     scale_x_continuous(breaks=x_range)+
+     theme(axis.title = element_text(size=16),
+           plot.title = element_text(size=16),
+           axis.text.x = element_text(angle = 45, hjust=1, size=14),
+           axis.text.y = element_text(size=14))
+    
+    plot(p2)
+    
+    ## ouliers
+    sd <- sd(dat$length)
+    mean <- mean(dat$length)
+    
+    out_outliers <- dat[dat$length > (mean + 9*sd), ] 
+  }
+}
+hl_outliers <- plyr::rbind.fill(lapply(1:length(species2), fun))
+
+
+
+```
+
+\subsection{Tabel af HL Outliers}
+```{r ,echo=FALSE, results='asis', cache=FALSE, message=FALSE, warning=FALSE, fig.width=12, fig.height=7}
+
+hl_outliers <-  hl_outliers[, c("speciesCode", "year", "cruise", "station", "trip",
+                                         "length", "numberSubSample")] #state the variable that should be
+
+## make a table of outliers found above, if any.
+
+if (nrow(data.frame(hl_outliers)) > 0){
+  
+  print(hl_outliers %>%
+         kbl(escape = F, longtable = T, caption = "Weight outliers", 
+             booktabs = T, linesep = "", row.names = F,    
+             col.names = c("Art", "År", "Togt", "Station", "Tur", 
+                           "Længde", "numberSubSample"), align = "l") %>%
+         row_spec(0, bold = TRUE) %>%
+         kable_styling(latex_options = c("striped", "hold_position")) %>%
+         column_spec(1, width = "1.5cm") %>%
+         column_spec(2:6, width = "1.2cm") %>%
+         column_spec(7, width = "2cm")
+  )
+    
+} else {
+    
+  text<-c("No Detected Length Outliers")
+  #Make table
+  print(text %>% 
+      cell_spec(color = "green", font_size = 15, bold = T) %>%
+      kbl(booktabs = T, escape = F, col.names = NULL)  %>%  
+      kable_styling(latex_options = c("hold_position")) 
+  )
+}
+  
+```
+
+\newpage
+\subsection{Tjek af CA data}
+```{r ca_outlier, echo=FALSE, results='asis', cache=FALSE, message=FALSE, warning=FALSE, fig.width=12, fig.height=6}
+fun <- function(k) {
+  
+  anim <- ca[ca$dummy == unique(ca$dummy)[k], ]
+ 
+  species3 <- sort(unique(anim$speciesCode))
+  fun <- function(i) {
+    
+    sp <- species3[i]
+    #create headder
+    cat(paste0("\n\n## ", sp, " - ", unique(ca$dummy)[k], "\n")) 
+    ##subset by species
+    
+    sp_len <- anim[anim$speciesCode == sp & 
+                       !is.na(anim$length) & !is.na(anim$weight), ]
+    sp_age <- anim[anim$speciesCode == sp & !is.na(anim$age), ]
+    
+    ## legth weight
+    
+    #outliers
+    mod1 <- lm(log(weight) ~ log(length), data = sp_len)
+    sp_len$res <- abs(rstandard(mod1))
+    
+    ## Identify the cells with residuals greater than .... industry standard 3, but here 9
+    out_len <- sp_len[sp_len$res >  9, ]
+    
+    plot(sp_len$length, sp_len$weight, pch = 16, cex = 1, col = "blue",
+         main = paste(paste0("Længde Vægt ", sp)),
+         xlab = "Længde [mm]",
+         ylab = "Vægt (kg)",
+         cex.main = 1.5,
+         cex.lab = 1.5)+
+      points(out_len$length, out_len$weight, pch = 16, cex = 1, col = "red")
+    
+    
+    
+    if (nrow(sp_age) > 0) {
+      
+      ID <- unique(sp_age$age)
+      fun <- function(ii) {
+        a <- sp_age[sp_age$age == ID[ii], ]
+
+        if (nrow(a) >= 2){
+          
+          a$ids <- c(1:nrow(a))
+          
+          #Local Outlier Factor Score    
+          a$lofs <- lof(a[, c("length", "age")], minPts = 2)
+          
+          lofs <- a[a$lofs > 1 & a$lofs != Inf, ]
+          
+          ## Calculate the mean and sd
+          smean <- mean(a$length, na.rm = TRUE)
+          sds <-  sd(a$length, na.rm = TRUE)
+          ## Identify the cells with value greater than cutoff * sd (column wise)
+          points <- a[a$length <  smean + (2 * sds) & a$length >  smean - (2 * sds), ]
+          
+          ## exclude points from lof, which are too close to the mean to be outliers
+          lofs <- lofs[! lofs$ids %in% points$ids, ]
+          
+          ## outliers that is far from the mean, but have more than one occurence, so does not get picked up by lof
+          points2 <- a[a$length  >  smean + (3.5 * sds) | a$length <  smean - (3.5 * sds), ]
+          
+          #bind the outliers, but exclude rows that has already been found, as to avoid duplicates
+          outliers <- rbind(lofs, points2[! points2$ids %in% lofs$ids, ])
+          
+          #exclude outliers that are inbtween points not deemed outliers
+          not_outliers <- a[! a$animalId %in% outliers$animalId, ]
+          outliers <- outliers[outliers$length > max(not_outliers$length) |
+                                 outliers$length < min(not_outliers$length), ]
+          
+        } else outliers <- c()
+      }
+      temp<-lapply(1:length(ID), fun) #funktion to get data and run the loop/function
+      out_age<-data.frame(do.call("rbind", temp)) #make data frame from the temp file
+      
+      ## Plot the data, by species by area, with outliers in red, and trend line in red
+      plot(sp_age$age, sp_age$length, col = "white",
+           main = paste(paste0("Længde Alder ", sp)),
+           xlab = "Age",
+           ylab = "Length [mm]",
+           cex.main = 1.5,
+           cex.lab = 1.5,
+           xaxt="n")+
+        axis(1,at=unique(sp_age$age),labels=unique(sp_age$age))+
+        points(sp_age$age, sp_age$length, pch = 16, cex = 1, col = "blue")+
+        points(out_age$age, out_age$length, pch = 16, cex = 1, col = "red")
+      
+    } else{
+      text<-c(paste0("Ingen ", sp, " Alderet"))
+      #Make table
+      print(text %>% 
+              cell_spec(color = "green", font_size = 15, bold = T) %>%
+              kbl(booktabs = T, escape = F, col.names = NULL)  %>%  
+              kable_styling(latex_options = c("hold_position"))
+      )
+      out_age <- data.frame(animalId = NA, type = NA)
+    }
+    
+    if (nrow(out_len) > 0)
+      out_len$type <- "len"
+    
+    if (nrow(out_age) > 0)
+      out_age$type <- "age"
+    
+    out <- rbind.fill(out_len, out_age)
+    
+    if(nrow(out) > 0){
+      outliers2 <- out[, c("animalId", "type")]
+    }else{
+      outliers2 <- c()
+    }
+  }
+  temp<-lapply(1:length(species3), fun) #function to get data and run the loop/function
+  outliers2<-data.frame(do.call("rbind", temp))
+  
+} 
+ca_outliers <- plyr::rbind.fill(lapply(1:length(unique(ca$dummy)), fun))
+ 
+```
+
+\newpage
+\subsection{Tabel af CA Outliers}
+```{r ,echo=FALSE, results='asis', cache=FALSE, message=FALSE, warning=FALSE, fig.width=12, fig.height=7}
+
+weight_outliers <- ca[ca$animalId %in% ca_outliers[ca_outliers$type == "len", "animalId"],
+                            c("animalId", "speciesCode", "year", "cruise", "station", "trip",
+                                         "length", "weight")] #state the variable that should be
+
+age_outliers <- ca[ca$animalId %in% ca_outliers[ca_outliers$type == "age", "animalId"], 
+                         c("animalId", "speciesCode", "year", "cruise", "station", "trip",
+                                         "length", "age")] #state the variable that should be
+## make a table of outliers found above, if any.
+
+if (nrow(data.frame(weight_outliers)) > 0){
+  
+  print(weight_outliers %>%
+         kbl(escape = F, longtable = T, caption = "Weight outliers", 
+             booktabs = T, linesep = "", row.names = F,    
+             col.names = c("AnimalId", "Art", "År", "Togt", "Station", "Tur", 
+                           "Længde", "Vægt"), align = "l") %>%
+         row_spec(0, bold = TRUE) %>%
+         kable_styling(latex_options = c("striped", "hold_position")) %>%
+         column_spec(1, width = "1.5cm") %>%
+         column_spec(2:6, width = "1.2cm") %>%
+         column_spec(7:8, width = "2cm")
+  )
+    
+} else {
+    
+  text<-c("No Detected Weight Outliers")
+  #Make table
+  print(text %>% 
+      cell_spec(color = "green", font_size = 15, bold = T) %>%
+      kbl(booktabs = T, escape = F, col.names = NULL)  %>%  
+      kable_styling(latex_options = c("hold_position")) 
+  )
+}
+
+if (nrow(data.frame(age_outliers)) > 0){
+  
+ print(age_outliers %>%
+         kbl(escape = F, longtable = T, caption = "Age outliers", 
+             booktabs = T, linesep = "", row.names = F,    
+             col.names = c("AnimalId", "Art", "År", "Togt", "Station", "Tur", 
+                           "Længde", "Alder"), align = "l") %>%
+         row_spec(0, bold = TRUE) %>%
+         kable_styling(latex_options = c("striped", "hold_position")) %>%
+         column_spec(1, width = "1.5cm") %>%
+         column_spec(2:6, width = "1.2cm") %>%
+         column_spec(7:8, width = "2cm")
+ )
+} else {
+    
+    text<-c("No Detected Age Outliers")
+    #Make table
+    print(text %>% 
+        cell_spec(color = "green", font_size = 15, bold = T) %>%
+        kbl(booktabs = T, escape = F, col.names = NULL)  %>%  
+        kable_styling(latex_options = c("hold_position")) 
+    )
+}  
+  
+```
