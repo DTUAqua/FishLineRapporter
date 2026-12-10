@@ -31,15 +31,13 @@ p_load(data.table, sm, ggplot2, ggrepel, dbscan)
 
 ```{r set_parameters, include=FALSE}
 # 
-# year <- c(@paramYear)
-# species <- @paramSpecies
 # eventType <- @paramEventType
-# eventName <- @paramEventName
+# species <- @paramSpecies
+# eventId <- @paramEventId
 
-year <- c(2025)
-species <- "TOR"
-eventType <- 1  #(1 = årsaflæsning, 2 = sammenlæsning, 3 = reference)
-eventName <- "2025 TOR 20,21"
+eventType <- 3
+species <- "TBM"
+eventId <- 36
 
 
 ```
@@ -55,7 +53,7 @@ l_type <- sqlQuery(channel, paste("SELECT
       ,[description]
       ,[ageUpdatingMethod]
   FROM   Fishline.dbo.L_SDEventType
-  WHERE  L_sdEventTypeId = ('",eventType,"')
+  WHERE  (L_sdEventTypeId = ",eventType,")
   ", sep = ""))
 
 AQ <- sqlQuery(channel, paste("SELECT
@@ -65,19 +63,6 @@ AQ <- sqlQuery(channel, paste("SELECT
   ", sep = ""))
 
 ## data  
-event <- sqlQuery(channel, paste("SELECT         
-       sdEventId 
-      ,[name]
-      ,[speciesCode]
-      ,[year]
-      ,[sdEventTypeId]
-  FROM   Fishline.dbo.SDEvent
-  WHERE  year = (",year,") AND
-         speciesCode = ('",species,"') AND
-         sdEventTypeId = ('",l_type$L_sdEventTypeId,"') AND
-         name = ('",eventName,"')
-  ", sep = ""))
-
 sample <- sqlQuery(channel, paste("SELECT         
        [sdSampleId]
       ,[sdEventId]
@@ -103,7 +88,7 @@ sample <- sqlQuery(channel, paste("SELECT
       ,[comments] as comments_sample
       ,[createdByUserName] as createdBy_sample
   FROM   Fishline.dbo.SDSample
-  WHERE  sdEventId = (",event$sdEventId,")
+  WHERE  (sdEventId = ",eventId,")
   ", sep = ""))
 
 file <- sqlQuery(channel, paste("SELECT         
@@ -140,7 +125,8 @@ annot <- sqlQuery(channel, paste("SELECT
 close(channel)
 
 #ammend databse peculiarety
-annot[annot$otolithReadingRemarkId == 14, "age"] <- NA
+annot[! is.na(annot$otolithReadingRemarkId) &
+        annot$otolithReadingRemarkId == 14, "age"] <- NA
 
 ```
 
@@ -214,11 +200,7 @@ write.csv(age_fish, paste0("age_event_", l_type$description, "_", format(Sys.Dat
 
 \vspace{1cm}   
 
-\textbf{\LARGE  Event Created: `r year` }\
-
-\textbf{\LARGE  Event Nr: `r unique(age_fish$sdEventId)`}\
-
-\textbf{\LARGE  Event Name: `r eventName`}\
+\textbf{\LARGE  EventId: `r eventId`}\
 
 \textbf{\LARGE  Species: `r species`. }\
 
@@ -394,7 +376,7 @@ Here the length at age by area is looked at in more detail. For each area, the L
 if (nrow(age_fish) != 0){
   
     fun <- function(k) {
-    
+    #print(k)
     #create headder
     cat(paste0("\n\n## ", "Year ", years[k], "\n")) 
     ##subset by species
@@ -402,7 +384,7 @@ if (nrow(age_fish) != 0){
     qtr <- sort(unique(fish$quarter))
     
     fun <- function(kk) {
-      
+      #print(kk)
       #create headder
       cat(paste0("\n\n### ", "Quarter ", qtr[kk], "\n"))
       
@@ -415,12 +397,13 @@ if (nrow(age_fish) != 0){
       ##subset by area
       areas <- unique(fish_q$area)
       fun <- function(kkk) {
-    
+        #print(kkk)
         data <- fish_q[fish_q$area == areas[kkk], ]
         anim <- anim1[anim1$area == areas[kkk], ]
         ##subset by age
         ID <- unique(data$age)
         fun <- function(kkkk) {
+          #print(kkkk)
           a <- data[data$age == ID[kkkk], ]
           
           if (nrow(a) >= 2){
@@ -484,8 +467,11 @@ if (nrow(age_fish) != 0){
       }
       
       ### weight stuff
-      anim <- anim[!is.na(anim$length_mm), ]
-      anim <- anim[!is.na(anim$weight), ]
+      if(nrow(anim[anim$animalId %in% data$animalId, ]) == 0){
+        outliers2 <- c()
+      }else{
+        anim <- anim[!is.na(anim$length_mm), ]
+        anim <- anim[!is.na(anim$weight), ]
       
       anim$log_length <- log(anim$length_mm)
       anim$log_weight <- log(anim$weight)
@@ -546,6 +532,8 @@ if (nrow(age_fish) != 0){
               cex.lab = 1.5)+
            points(outliers2$length_mm, outliers2$weight, pch = 16, cex = 1, col = "red")
       }
+      }
+      
         
       #gather the outliers from the original data set, as to have all relevant information 
       outliers_age <- data[data$animalId %in% outliers$animalId, ]    
@@ -577,6 +565,8 @@ if (nrow(age_fish) != 0){
 ```{r ,echo=FALSE, results='asis', cache=FALSE, message=FALSE, warning=FALSE, fig.width=12, fig.height=7}
 
 if (nrow(age_fish) != 0){
+  outliers$animalId <- gsub("_", "-", outliers$animalId)
+  
   age_outliers <- outliers[outliers$type == "age", 
                            c("sdEventId", "animalId", "sdAnnotationId", "cruise", "catchDate",
                              "station", "area", "sexCode", "length_mm", "age", "otolithReadingRemark")] #state the variable that should be
