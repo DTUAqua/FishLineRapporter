@@ -31,17 +31,17 @@ p_load(plyr, data.table)
 
 ```{r set_parameters, include=FALSE}
 
-# yr <- c(@paramYear)
+# eventType <- @paramEventType
 # species <- @paramSpecies
-# eventId <- @paramEvent
+# eventId <- @paramEventId
 # expert <- @paramExpert
 # trainee <- @paramTrainee
 
-yr <- c(2024)
-species <- c("BLH")
-eventId <- "40"
-expert <- "hr"
-trainee <- "gho"
+eventType <- 2
+species <- c("PGH")
+eventId <- "69"
+expert <- "lslu"
+trainee <- "mavill"
 ```
 
 
@@ -134,12 +134,13 @@ df4 <- df4[!is.na(df4$age), ]
 
 ```{r make_tables, include=FALSE}
 
-dat <- dcast(df4, animalId + catchDate + fishLengthMM + sexCode ~ createdByUserName, value.var = c("age", "AQ"))
+dat <- dcast(df4, animalId + catchDate + fishLengthMM + sexCode ~ 
+               createdByUserName, value.var = c("age", "AQ"))
 
 names(dat) <- gsub(expert, "expert", names(dat))
 names(dat) <- gsub(trainee, "trainee", names(dat))
 
-dat <- data.frame(dat)
+dat <- data.frame(dat[! is.na(dat$age_expert) & ! is.na(dat$AQ_trainee), ])
 ages <- c(0:max(dat$age_trainee, dat$age_expert))
 #table 1
 fun <- function(j) {
@@ -269,7 +270,7 @@ diff <- c(-max:max)
 tbl <- data.frame(t(rep(NA, length(diff))))
 names(tbl) <- paste0(diff)
 
-tbl8 <- rbind.fill(tbl[-1, ], zz)
+tbl8 <- plyr::rbind.fill(tbl[-1, ], zz)
 
 tbl8 <- cbind(data.frame(Age_fifference = "No."), tbl8)
 
@@ -298,7 +299,6 @@ For this event `r tbl2$aged` otoliths where read.
 
 \textcolor{gray}{\large Input Information:}\
 \begin{itemize}
-  \item \textcolor{gray}{\large Year: `r yr`}
   \item \textcolor{gray}{\large Year: `r species`}
   \item \textcolor{gray}{\large Event: `r event[1, ]`}
   \item \textcolor{gray}{\large Expert: `r expert`}
@@ -410,9 +410,7 @@ tbl8_out %>%
 \section{Trainee vs expert comparison matrix}
 Green shaded area is agreement, blue represents under-ageing and brown represents over-ageing by the trainee
 
-\definecolor{beaublue}{rgb}{0.74, 0.83, 0.9}
-\definecolor{beige}{rgb}{0.96, 0.96, 0.86}
-\definecolor{emerald}{rgb}{0.31, 0.78, 0.47}
+
 \renewcommand{\arraystretch}{2}
 ```{r table_5, echo=FALSE, results='asis'}
 tbl5_out <- tbl5
@@ -487,6 +485,7 @@ disagr <- dat[dat$agr == 0,
 
 disagr$AQ_expert <- gsub("_", " ", disagr$AQ_expert)
 disagr$AQ_trainee<- gsub("_", " ", disagr$AQ_trainee)
+disagr$animalId<- gsub("_", "-", disagr$animalId)
 
 disagr %>%
   kbl(escape = F, longtable = T, booktabs = T, linesep = "", row.names = F,
