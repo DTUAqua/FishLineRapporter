@@ -1,0 +1,746 @@
+---
+fontsize: 11pt
+geometry: top=2cm, bottom=2cm, left=1.5cm, right=1.5cm,headsep=1cm
+header-includes:
+- \usepackage[utf8]{inputenc}
+- \usepackage{fancyhdr}
+- \pagestyle{fancy}
+- \fancyfoot{}
+- \usepackage{ragged2e}
+- \linespread{1.15}
+- \usepackage{float}
+- \usepackage{lastpage}
+- \usepackage{tabularx}
+output: pdf_document
+---
+
+```{r set_libraries, include=FALSE, warning=FALSE}
+
+#Libraries used in the r code
+if (!require("pacman")) install.packages("pacman")
+p_load(kableExtra, sqldf, RODBC, plyr, dplyr, haven)
+
+#special for this script
+p_load(data.table, ggplot2, ggpubr, lubridate, sf)
+
+options(knitr.kable.NA = '')
+```
+
+```{r define_input, echo=FALSE}
+
+## Parameters
+year<- 2025
+cruise <- c("IN-HIRT", "IN-LYNG")
+quarter <- 4
+
+
+# year<- @paramYear
+# cruise <- @paramCruise
+# quarter <- @paramQuarter
+
+```
+
+```{r get data, echo=FALSE}
+
+## from database
+
+channel <- odbcConnect("FishLineDW")
+
+trip <-sqlQuery(channel, paste("SELECT    
+       [tripId]
+      ,[year]
+      ,DATEPART(quarter,dateEnd) as quarter
+      ,[cruise]
+      ,[trip]
+      ,[dateSample]
+      ,[tripLeaderName]
+      ,[contactPersonName]
+      ,[logBldNr]
+      ,[timeZone]
+      ,[dateStart]
+      ,[dateEnd]
+      ,[platform1]
+      ,[harbourSample]
+      ,[harbourLanding]
+  FROM      [FishLineDW].[dbo].[trip]
+  WHERE     year IN ('",paste0(year,collapse="','"), "') AND
+            cruise IN ('",paste0(cruise,collapse="','"), "') AND
+            DATEPART(quarter,dateEnd) = (",quarter,")
+  " ,sep = ""))
+
+
+samples <-sqlQuery(channel, paste("SELECT    
+       [sampleId]
+      ,[tripId]
+      ,[station]
+      ,[DFUArea]
+      ,[statisticalRectangle]
+      ,[gearType]
+      ,[catchRegistration]
+      ,[speciesRegistration]
+      ,[remark]
+  FROM      [FishLineDW].[dbo].[Sample]
+  WHERE     (tripId IN ('",paste0(trip$tripId,collapse="','"), "')) 
+  " ,sep = ""))
+
+sp_lst <- sqlQuery(channel, paste("SELECT
+       [sampleId]
+      ,[speciesListId]
+      ,[dateGearStart]
+      ,[speciesCode]
+      ,[sizeSortingEU] AS sort
+      ,[sexCode] AS sp_lst_sexcode
+      ,[ovigorous]
+      ,[cuticulaHardness]
+      ,[treatment]
+      ,[landingWeightStep0]
+      ,[weightStep0]
+      ,[weightStep1]
+      ,[weightStep2]
+      ,[weightStep3]
+      ,[treatmentFactor]
+      ,[raisingFactor]
+      ,[weightNonRep]
+      ,[totalWeight]
+      ,[landingCategory]
+FROM    [FishLineDW].[dbo].[SpeciesList]
+WHERE   (sampleId IN ('",paste0(samples$sampleId,collapse="','"), "')) 
+", sep = ""))
+  
+len_dist <- sqlQuery(channel, paste("SELECT
+       [speciesListRaisedId] AS speciesListId
+      ,[year]
+      ,[cruise]
+      ,[trip]
+      ,[station]
+      ,[speciesCode]
+      ,[speciesList_sexCode]
+      ,[length]
+      ,[numberSumSamplePerLength]
+      ,[ovigorous]
+  FROM      [FishLineDW].[dbo].[AnimalRaised]
+  WHERE     (speciesListRaisedId IN ('",paste0(sp_lst$speciesListId,collapse="','"), "'))
+  " ,sep = ""))
+
+animal <- sqlQuery(channel, paste("SELECT
+       [speciesListId]
+      ,[animalId]
+      ,[individNum]
+      ,[sexCode]
+      ,[number]
+      ,[length]
+      ,[weight]
+      ,[representative]
+      ,[maturityIndex]
+      ,[maturityIndexMethod]
+      ,[parasiteCode]
+      ,[weightLiver]
+  FROM      [FishLineDW].[dbo].[Animal]
+  WHERE     (speciesListId IN ('",paste0(sp_lst$speciesListId,collapse="','"), "'))
+  " ,sep = ""))
+
+
+#merge together stuff
+dat <- merge(trip, samples, by = "tripId")
+sp_lst <- merge(dat, sp_lst, by = "sampleId")
+
+animal <- merge(sp_lst, animal, by = "speciesListId")
+
+
+## Get old stuff
+area <- unique(sp_lst$DFUArea)
+sps <- unique(animal[!is.na(animal$individNum), "speciesCode"])
+
+lw_old <- sqlQuery(channel, paste("SELECT
+       [year]
+      ,[dfuArea]
+      ,[animalId]
+      ,[speciesCode]
+      ,[length]
+      ,[weight]
+  FROM      [FishLineDW].[dbo].[Animal]
+  WHERE     (year between ",year - 4," and ",year-1," ) AND
+            (dfuArea IN ('", paste(area,collapse = "','"),"')) AND
+            (cruise in ('",paste0(cruise,collapse="','"), "')) AND
+            (speciesCode IN ('", paste(sps,collapse = "','"),"')) AND
+            quarterGearStart = (",quarter,") AND
+            (individNum != 0)
+  " ,sep = ""))
+
+
+close(channel)
+
+## antal havnebesøg
+sp_lst$harbday <- paste0(sp_lst$dateSample, sp_lst$harbourSample)
+
+```
+
+<!-- define header -->
+ 
+\lhead{\footnotesize Havneindsamlinger, År `r year`, Kvartal `r quarter`}
+\lfoot{\footnotesize Udskrevet: \today }
+\fancyfoot[R]{\thepage}
+
+
+\thispagestyle{empty}
+
+\textbf{\Huge Havneindsamling tjek-rapport}
+        
+\vspace{0.1cm}
+\textbf{År `r year`, Kvartal `r quarter`}
+
+\vspace{0.2cm}
+Togt: `r cruise`
+
+\vspace{0.7cm}   
+
+\textbf{\LARGE Generelt om kvartalet for togtet}
+
+
+\renewcommand{\arraystretch}{1.5}
+\begin{tabularx}{\textwidth}{@{}lXr@{}}
+\textbf{Antal Ture:} & `r length(unique(sp_lst$harbday))` &\\
+\textbf{Havne Besøgt:} & `r toString(unique(sp_lst$harbourSample))`&\\ 
+\textbf{Områder dækket:} & `r toString(unique(sp_lst$DFUArea))` &\\
+\end{tabularx}
+
+\newpage
+
+\tableofcontents 
+
+\newpage
+
+\section{prøvetagningsniveau og sorteringer}
+```{r station check, echo=FALSE, results='asis', cache=FALSE, message=FALSE, warning=FALSE, fig.width=10, fig.height=6}
+
+#take the correct weight step for total weigt and times it with the treatment factor
+sp_lst <-
+  transform(
+    sp_lst,
+    totalWeightLive = round(pmin(weightStep0, weightStep1, weightStep2, weightStep3, na.rm =
+                                   T) * raisingFactor * 1000 * treatmentFactor, digits = 0)
+  )
+
+sp_lst <-
+  transform(
+    sp_lst,
+    sampleWeightLive = round(pmin(weightStep0, weightStep1, weightStep2, weightStep3, na.rm =
+                                    T) * 1000 * treatmentFactor, digits = 0)
+  )
+
+
+############### merge the numbers
+num <- data.table(animal[! is.na(animal$number) & animal$representative == "ja", ])
+num <- num[ ,. (catchnumber = sum(number)),
+            by = (speciesListId)]
+sp_lst <- merge(sp_lst, num, by = "speciesListId")
+
+########## take care of wired sortings #############
+sp_lst$sort[sp_lst$sort == "123"] <- 3
+sp_lst$sort[sp_lst$sort == "0"] <- 1
+sp_lst$sort <- as.integer(sp_lst$sort)
+
+#isg
+sp_lst[sp_lst$art == "ISG" & ! sp_lst$sort %in% c(1:8) &
+         sp_lst$w >= 250, "sort"] <- 1
+sp_lst[sp_lst$art == "ISG" & ! sp_lst$sort %in% c(1:8) &
+         sp_lst$w < 250, "sort"] <- 2
+#rsp
+sp_lst[sp_lst$art == "RSP" & ! sp_lst$sort %in% c(1:8) &
+         sp_lst$w >= 500, "sort"] <- 1
+sp_lst[sp_lst$art == "RSP" & ! sp_lst$sort %in% c(1:8) &
+         sp_lst$w >= 300, "sort"] <- 2
+sp_lst[sp_lst$art == "RSP" & ! sp_lst$sort %in% c(1:8) &
+         sp_lst$w < 300, "sort"] <- 3
+#tng
+sp_lst[sp_lst$art == "TNG" & ! sp_lst$sort %in% c(1:8) &
+         sp_lst$w >= 500, "sort"] <- 1
+sp_lst[sp_lst$art == "TNG" & ! sp_lst$sort %in% c(1:8) &
+         sp_lst$w >= 350, "sort"] <- 2
+sp_lst[sp_lst$art == "TNG" & ! sp_lst$sort %in% c(1:8) &
+         sp_lst$w >= 250, "sort"] <- 3
+sp_lst[sp_lst$art == "TNG" & ! sp_lst$sort %in% c(1:8) &
+         sp_lst$w < 250, "sort"] <- 4
+
+sp_lst$sort <- as.factor(sp_lst$sort)
+
+###################################################
+
+setDT(sp_lst)
+dat <- sp_lst[ ,. (koebsvegt = sum(landingWeightStep0, na.rm = T),
+                   samplvegt = sum(weightStep0),
+                   antal_prover = length(unique(tripId))),
+              by = .(speciesCode, DFUArea, year, quarter, sort)]
+
+
+for (sp in unique(dat$speciesCode)) {
+  
+  df <- dat[dat$speciesCode == sp, ]
+  df2 <- sp_lst[sp_lst$speciesCode == sp, ]
+  
+  p1 <- ggplot()+
+    geom_bar(data = df, aes(x = DFUArea, y = antal_prover, fill=sort),
+             position="dodge", stat="identity")+
+    theme_bw()
+  
+  p2 <- ggplot()+
+    geom_bar(data = df2, aes(x = DFUArea, y = landingWeightStep0, fill=sort),
+             position="dodge", stat="identity")+
+    theme_bw()
+  
+  p0 <- ggarrange(plotlist = list(p1, p2), ncol = 2, nrow = 1,
+                 common.legend = TRUE, legend="bottom")
+  
+  
+  print(annotate_figure(p0, top = sp))
+  
+ 
+  p3 <- ggplot() +
+    geom_point(data = df2, 
+               aes(x = totalWeightLive, y = catchnumber, 
+                   color = as.factor(sort), shape = DFUArea))
+  
+  
+  
+  print(p3)
+}
+```
+\newpage
+\section{Gennerelle Datatjek}
+```{r ,echo=FALSE, results='asis', cache=FALSE, message=FALSE, warning=FALSE, fig.width=12, fig.height=6}
+
+## Check for missing trip information -----------------------------------------
+
+## The table checks for missing variables about the trip...
+#make table of trips with zero animals measured, but Animal under the station is present, within the chosen year
+no_fish <- animal[animal$year == year & is.na(animal$length), ]$trip
+#list of trips present in animal, within the chosen year
+trips <- unique(animal[animal$year == year, ]$trip)
+
+#add a column identifying zero samples
+trip$zero_catch <- ifelse(trip$trip %in% no_fish | ! trip$trip %in% trips, "yes", "no")
+
+trip_input <- trip[trip$zero_catch == "no",
+                   c("year", "cruise", "trip", "dateSample", "harbourSample")]
+
+#select all lines where one or more missing value
+mis_trip <- trip_input[!complete.cases(trip_input),]
+
+if (nrow(mis_trip)>0) {
+
+  #format date output
+  mis_trip$dateSample <- format(mis_trip$dateSample,format='%d/%m/%y')
+  
+  #replace NA, with text
+  mis_trip$dateSample <- as.character(mis_trip$dateSample)
+  mis_trip[is.na(mis_trip)] <- "Mangler"
+  
+  
+  #Make table, and use mutate_all, to color "mangler" in red
+  mis_trip %>%      
+         mutate_all(~cell_spec(.x, color = case_when(.x == "Mangler" ~ "red",   
+                                                          TRUE ~ "black")))  %>%
+         kbl(escape = F, longtable = T, booktabs = T, linesep = "", row.names = F,
+             col.names = c("År", "Togt", "Tur", "Station",  "Dato", "Havn"),
+             align = "l") %>%
+         row_spec(0, bold = TRUE) %>%
+         kable_styling(latex_options = c("striped", "hold_position")) %>%
+         column_spec(1:5, width = "1.5cm")
+  
+  
+} else {
+  #message if no errors where found
+  text<-c("Ingen Fejl i Tid og sted")
+  #Make table
+  text %>% 
+      cell_spec(color = "green", font_size = 15, bold = T) %>%
+      kbl(booktabs = T, escape = F, col.names = NULL)  %>%  
+      kable_styling(latex_options = c("hold_position")) 
+}
+
+## Check for missing gear and missing/correct position  ------------------------
+# merge trips and samples to get all information neeeded in the table
+dat_merge <- merge(trip, samples, by = "tripId")
+
+#format date
+dat_merge$dateSample <- format(dat_merge$dateSample,format='%d/%m/%y')
+
+#exclude trips with no fish
+stat_input <- dat_merge[dat_merge$zero_catch == "no", 
+                        c("cruise", "trip", "dateSample", "station", 
+                          "DFUArea", "gearType")]
+
+#select all lines where one or more missing value
+mis_stat <- stat_input[!complete.cases(stat_input), ]
+
+if (nrow(mis_stat) > 0) {
+  
+  #replace NA, with text
+  mis_stat[is.na(mis_stat)] <- "Mangler"
+  mis_stat <- mis_stat[order(mis_stat$trip,mis_stat$station),] 
+  
+  #Make table, and use mutate_all, to color "mangler" in red
+  mis_stat %>%      
+         mutate_all(~cell_spec(.x, color = case_when(.x == "Mangler" ~ "red",   
+                                                          TRUE ~ "black")))  %>%
+         kbl(escape = F, longtable = T, booktabs = T, linesep = "", row.names = F,
+             col.names = c("Togt", "Tur", "Indsamling-dato", "Station",
+                           "ICES område", "Redskab"), align = "l") %>%
+         row_spec(0, bold = TRUE) %>%
+         kable_styling(latex_options = c("striped", "hold_position")) %>%
+         column_spec(1:6, width = "1.8cm") 
+  
+  
+} else {
+  
+  #message if no errors are found
+  text<-c("Ingen Fejl i Position og Redskab")
+  #Make table
+  text %>% 
+      cell_spec(color = "green", font_size = 15, bold = T) %>%
+      kbl(booktabs = T, escape = F, col.names = NULL)  %>%  
+      kable_styling(latex_options = c("hold_position")) 
+}
+
+
+### intasting af vægte ----------------------------------------------------------
+animal$weight_whole <- animal$weight *animal$treatmentFactor
+animal$sort[is.na(animal$sort)] <- 00
+
+#weight at length
+wl <- data.table(animal[! is.na(animal$length) & !is.na(animal$weight), ])
+
+wl <- wl[ ,. (mean_w_l = mean(weight_whole/number)),
+            by = .(tripId, year, cruise, trip, station, speciesCode, sort, length)] 
+
+wl$log_w <- log(wl$mean_w_l*1000)
+wl$log_l <- log(wl$length)
+
+mod1 <- lm(log_w ~ log_l + speciesCode + sort , data = wl)
+wl$res <- abs(rstandard(mod1))
+      
+## Identify the cells with residuals greater than .... industry standard 3, but here 9
+lw_outlier <- data.frame(wl[wl$res >  7, ])
+      
+if (nrow(lw_outlier) > 0){
+  
+  cat(paste0("\n\n### vægt trin outlier \n"))
+  
+  lw_outlier <-  lw_outlier[, c("speciesCode", "year", "cruise", "station", 
+                          "trip", "sort")] #state the variable that should be
+
+  print(lw_outlier %>%
+         kbl(escape = F, longtable = T, caption = "vægt abnormaliteter", 
+             booktabs = T, linesep = "", row.names = F,    
+             col.names = c("Art", "År", "Togt", "Station", "Tur", 
+                           "sort"), align = "l") %>%
+         row_spec(0, bold = TRUE) %>%
+         kable_styling(latex_options = c("striped", "hold_position")) %>%
+         column_spec(1, width = "1.5cm") %>%
+         column_spec(2:6, width = "1.2cm") %>%
+         column_spec(7, width = "2cm")
+  )
+    
+} 
+
+#Længder i ejrep som ikke er i rep
+len <- data.table(animal[animal$representative == "nej", ])
+len <- len[ ,. (length = unique(length)/10,
+                type = "ejRep"),
+            by = .(year, cruise, trip, station, speciesListId, speciesCode, 
+                   sort, individNum)]
+
+len2 <- data.table(len_dist)
+len2 <- len2[ ,. (length = unique(length)/10,
+                  type2 = "rep"),
+            by = .(year, cruise, trip, station, speciesListId, speciesCode)]
+
+len <- merge(len, len2, by = c("year", "cruise", "trip", "station", 
+                               "speciesCode", "length", "speciesListId"), all.x = T)
+
+len <- len[len$speciesCode != "SIL", ] #these are treated differently, test not valid.
+ejrep <- len[is.na(len$type2), ]
+
+#write.csv2(ejrep, "Q:/dfad/users/jostou/home/FishLineRapporter/Havneindsamlinger/rep_ejrep_fejl.csv", row.names = F)
+
+if (nrow(ejrep) > 0){
+  
+  cat(paste0("\n\n### Længder i ej-rep som ikke er i rep/ længdefordelingen \n"))
+  
+  print(ejrep[, c(1:6, 8:9)] %>%
+         kbl(escape = F, longtable = T, caption = "Manglende rep Længder", 
+             booktabs = T, linesep = "", row.names = F,    
+             col.names = c("År", "Togt", "Tur", "Station", "Art", "Længde", 
+                           "sort", "individNr"), align = "l") %>%
+         row_spec(0, bold = TRUE) %>%
+         kable_styling(latex_options = c("striped", "hold_position")) %>%
+         column_spec(1:8, width = "1.5cm")
+  )
+  
+  
+}
+
+if (nrow(lw_outlier) == 0 & nrow(ejrep) == 0){
+  
+  text<-c("Ingen indtastings fejl fundet")
+  #Make table
+  print(text %>% 
+      cell_spec(color = "green", font_size = 15, bold = T) %>%
+      kbl(booktabs = T, escape = F, col.names = NULL)  %>%  
+      kable_styling(latex_options = c("hold_position"))
+  )
+      
+}
+
+```
+
+
+\newpage
+\section{Længdefordelinger}
+```{r ,echo=FALSE, results='asis', cache=FALSE, message=FALSE, warning=FALSE, fig.width=12, fig.height=6}
+
+setDT(len_dist)
+len_dist <- len_dist[ ,. (noAtLngt = sum(numberSumSamplePerLength, na.rm = T)),
+                            by = .(year, cruise, trip, station, speciesCode,
+                                   length, speciesListId)]
+
+fun <- function(k) {
+    
+  sp <- sps[k]
+  dat <- len_dist[len_dist$speciesCode == sp & ! is.na(len_dist$length), ]  
+    
+  #create headder
+  cat(paste0("\n\n### ",  sp,"\n"))
+  
+  # get the frequency of age by length
+  x_range <- round_any(seq(range(dat$length)[1], range(dat$length)[2], length.out = 5), 10)
+  
+  # Stacked barplot with multiple groups
+  p1 <- ggplot(dat, aes(x=length, y=noAtLngt)) +
+   geom_bar(stat="identity")+
+   theme_bw() +
+   labs(x = "Længde [mm]", y = "Frekvens [antal")+
+   ggtitle(paste0("Længdefrekvens af ", sp))+
+   theme(plot.title = element_text(hjust = 0.5))+
+   scale_x_continuous(breaks=x_range)+
+   theme(axis.title = element_text(size=16),
+         plot.title = element_text(size=16),
+         axis.text.x = element_text(angle = 45, hjust=1, size=14),
+         axis.text.y = element_text(size=14))
+  
+  plot(p1)
+    
+  ## ouliers
+  sd <- sd(dat$length)
+  mean <- mean(dat$length)
+  
+  out_outliers <- dat[dat$length > (mean + 9*sd), ] 
+  
+}
+len_outliers <- plyr::rbind.fill(lapply(1:length(sps), fun))
+
+```
+
+\subsection{Tabel af Længdefordelings outliers}
+```{r ,echo=FALSE, results='asis', cache=FALSE, message=FALSE, warning=FALSE, fig.width=12, fig.height=7}
+
+len_outliers <-  len_outliers[, c("speciesCode", "year", "cruise", "station", "trip",
+                                         "length")] #state the variable that should be
+
+## make a table of outliers found above, if any.
+
+if (nrow(data.frame(len_outliers)) > 0){
+  
+  print(len_outliers %>%
+         kbl(escape = F, longtable = T, caption = "Weight outliers", 
+             booktabs = T, linesep = "", row.names = F,    
+             col.names = c("Art", "År", "Togt", "Station", "Tur", 
+                           "Længde"), align = "l") %>%
+         row_spec(0, bold = TRUE) %>%
+         kable_styling(latex_options = c("striped", "hold_position")) %>%
+         column_spec(1, width = "1.5cm") %>%
+         column_spec(2:6, width = "1.2cm") %>%
+         column_spec(7, width = "2cm")
+  )
+    
+} else {
+    
+  text<-c("Ingen Længde Outliers")
+  #Make table
+  print(text %>% 
+      cell_spec(color = "green", font_size = 15, bold = T) %>%
+      kbl(booktabs = T, escape = F, col.names = NULL)  %>%  
+      kable_styling(latex_options = c("hold_position")) 
+  )
+}
+  
+```
+
+\newpage
+\section{Længde vægt forhold}
+I de følgende grafer er forholdet mellem længde og vægt plottet for hver art, hvor disse informationer er indsamlet, hvis længder uden vægt findes vises de også her.
+Værdierne sammenlignes med de samme tal, som er hentet fra den øvrige database. Usansynlige værdier er markeret som røde punkter, og disse er summeret i tabellen neders. Usandynlige punkter er defineret som punkter med 9 gange risidual standard afvigelse.  
+
+\vspace{1cm}
+```{r ,echo=FALSE, results='asis', cache=FALSE, message=FALSE, warning=FALSE, fig.width=12, fig.height=7}
+
+#individuals with length but without weight
+odd <- animal[!is.na(animal$individNum) & 
+              !is.na(animal$length) & is.na(animal$weight), ]
+
+if (nrow(odd) != 0){
+   
+  txt <- c("Længder Uden Vægt")
+  
+  print(txt %>% 
+    cell_spec(color = "red", font_size = 15, bold = T) %>%
+    kbl(booktabs = T, escape = F, col.names = NULL)  %>%  
+    kable_styling(latex_options = c("hold_position")))
+  
+  
+  #   #Make table
+  print(odd[ , c("year", "cruise", "station", "speciesCode", "landingCategory",
+                   "individNum", "length", "weight")] %>%
+          kbl(escape = F, longtable = T, booktabs = T, linesep = "", row.names = F,
+              col.names = c("År", "Tur", "Station", "Art", "Landings-kategori",
+                            "individ-nummer", "Længde (mm)", "Vægt (kg)"), align = "l") %>%
+          row_spec(0, bold = TRUE) %>%
+          kable_styling(latex_options = c("striped", "hold_position")) %>%
+                    column_spec(1:4, width = "1.5cm") %>%
+          column_spec(5:6, width = "2cm") %>%
+          column_spec(7:8, width = "1.5cm"))
+}
+
+
+
+#Loop through each species and plot
+fun <- function(i) {
+  
+  dat <- animal[animal$DFUArea == area[i], ]
+  
+  #create headder
+  cat(paste0("\n\n### Område ",  area[i], "\n"))
+  
+  fun <- function(ii) {
+    
+    #print(sps[ii])
+    #print(i)
+    #subset dataset by sepcies  
+    new <- dat[!is.na(dat$individNum) & dat$speciesCode == sps[ii] & 
+                    !is.na(dat$length) & !is.na(dat$weight), ]
+    old <- lw_old[lw_old$speciesCode == sps[ii] & 
+                    !is.na(lw_old$length) & !is.na(lw_old$weight) &
+                    lw_old$dfuArea == area[i], ]
+    
+    if (nrow(old) > 0 & nrow(new)> 0) {
+      
+      #make model for outlier prediction
+      dat2 <- rbind.fill(old, new) 
+      dat2$log_l <- log(dat2$length)               
+      
+      mod1 <- lm(log(weight) ~ log_l, data = dat2)
+      dat2$res <- abs(rstandard(mod1))
+      
+      #estimate the prediction interval, with evenly generated numbers based on data range
+      ##for plot stuff, convert back to nomal from log...
+      sim.dat = seq(min(dat2$log_l), max(dat2$log_l), length.out=nrow(dat2))
+      preds <- data.frame(exp(predict(mod1, newdata = data.frame(log_l=sim.dat), 
+                           level=0.99, interval = 'prediction')))
+      sim.dat <- exp(sim.dat)
+      
+      # outliers = outside prediction area + 15 % because biology
+      sim.dat[1] <- sim.dat[1]-1
+      sim.dat[length(sim.dat)] <- sim.dat[length(sim.dat)]+1
+      x <- c(rev(sim.dat), sim.dat)
+      y1 <- c(rev(preds[ ,3])+(rev(preds[ ,3])*0.15))
+      y2 <- c(preds[ ,2]-(preds[ ,2]*0.15))
+
+      polygon <- st_sfc(st_polygon(list(cbind(c(x, x[1]), c(y1, y2, y1[1]))))) |>
+        data.frame()|>
+        st_as_sf()
+      
+      new <- st_as_sf(new, coords = c("length", "weight"), remove = F)
+      new$outlier <- lengths(st_intersects(new, polygon)) == 0
+      
+      out_len <- st_drop_geometry(new[new$outlier == TRUE, ])
+      
+      #plot
+      plot(dat2$length, dat2$weight, pch = 16, cex = 0.1, col = "white",
+           main = paste(" Art:", sps[ii],"- Område:", area[i], sep=" "),
+           xlab = "Længde (mm)",
+           ylab = "Vægt (kg)", 
+           cex.main = 1.5,
+           cex.lab = 1.5)+ 
+        polygon(x, c(y1, y2),
+                density=10, col = 'grey', border = NA)+
+        lines(sim.dat, rev(y1), lty = 'dashed', col = 'red')+
+        lines(sim.dat, y2, lty = 'dashed', col = 'red')+
+        points(new$length, new$weight, pch = 16, cex = 1, col = "blue")+
+        points(out_len$length, out_len$weight, pch = 16, cex = 1, col = "red")
+      
+      
+      # Make table of outliers, 
+      db_diff <- out_len[ , c("year", "cruise", "trip", "station", "speciesCode", "landingCategory", 
+                              "individNum", "length", "weight")]
+      
+    } else if (nrow(new) > 0){
+      
+      #Use only data for chosen period, if not enough data is availeble 
+      text<-c(paste0("Ingen Tidligere Data for ", sps[ii], " i Området Bruger Kun Indeværende År"))
+      #Make table
+      print(text %>% 
+              cell_spec(color = "blue", font_size = 15, bold = T) %>%
+              kbl(booktabs = T, escape = F, col.names = NULL)  %>%  
+              kable_styling(latex_options = c("hold_position"))) 
+      
+      #outliers
+      mod1 <- lm(log(weight) ~ log(length), data = new)
+      new$res <- abs(rstandard(mod1))
+      
+      ## Identify the cells with residuals greater than .... industry standard 3, but here 9
+      out_len <- new[new$res >  9, ]
+      
+      plot(new$length, new$weight, pch = 16, cex = 1, col = "blue",
+           main = paste(paste0("Længde Vægt ", sps[ii])),
+           xlab = "Længde [mm]",
+           ylab = "Vægt (kg)",
+           cex.main = 1.5,
+           cex.lab = 1.5)+
+        points(out_len$length, out_len$weight, pch = 16, cex = 1, col = "red")
+      
+      db_diff <- out_len[ , c("year", "cruise", "trip", "station", "speciesCode", "landingCategory", 
+                              "individNum", "length", "weight")]
+      
+    } else {
+      db_diff <- data.frame(c())
+    }
+    
+    if (nrow(db_diff) > 0) {
+  
+    # Output table of outliers in latex table format
+  
+    db_diff <- db_diff[order(db_diff$speciesCode),]
+    #Make table
+    print(db_diff %>%      
+          kbl(escape = F, longtable = T, booktabs = T, linesep = "", row.names = F,
+              col.names = c("År", "Togt", "Tur", "Station", "Art", "Landings-kategori", 
+                            "individ-nummer", "Længde (mm)", "Vægt (kg)"), align = "l") %>%
+          row_spec(0, bold = TRUE) %>%
+          kable_styling(latex_options = c("striped", "hold_position")) %>%
+          column_spec(1:4, width = "1.5cm") %>%
+          column_spec(5:6, width = "2cm") %>%
+          column_spec(7:8, width = "1.5cm"))
+  
+    }
+    
+  }
+  temp<-lapply(1:length(sps), fun) #funktion to get data and run the loop/function
+  db_diff<-data.frame(do.call("rbind", temp)) #make data frame from the temp file 
+  
+}
+temp <- lapply(1:length(area), fun) #funktion to get data and run the loop/function
+
+
+
+
+```
