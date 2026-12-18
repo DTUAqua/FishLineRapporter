@@ -30,8 +30,8 @@ options(knitr.kable.NA = '')
 
 ## Parameters
 year<- 2026
-cruise <- "SEAS"
-tripId <- "2421"
+cruise <- "MON"
+tripId <- "3291"
 coast_string <- "Q:/20-forskning/12-gis/Dynamisk/GEOdata/BasicLayers/CoastLines/Europe/europe_simple_wgs84"
 dfad <- readRDS("//aqua-pkfweb21.win.dtu.dk/dfad-share/dfad.rds")
 sel <- read.csv2("//aqua-pkfweb21.win.dtu.dk/dfad-share/rdsk_select.csv")
@@ -102,7 +102,7 @@ samples <-sqlQuery(channel, paste("SELECT
   WHERE     (tripId IN ('",paste0(trip$tripId,collapse="','"), "')) 
   " ,sep = ""))
 
-if (nrow(samples != 0)){
+if (nrow(samples) != 0){
 sp_lst <- sqlQuery(channel, paste("SELECT
        [sampleId]
       ,[speciesListId]
@@ -139,7 +139,7 @@ FROM    [FishLineDW].[dbo].[SpeciesListRaised]
 WHERE   (sampleId IN ('",paste0(samples$sampleId,collapse="','"), "')) 
 ", sep = ""))
 
-if (nrow(sp_lst != 0)){
+if (nrow(sp_lst) != 0){
 #individual fish
 animal <- sqlQuery(channel, paste("SELECT
        [speciesListId]
@@ -167,7 +167,7 @@ dat <- merge(trip, samples, by = "tripId")
 sp_lst <- merge(dat, sp_lst, by = "sampleId")
 sp_lst_rais <- merge(dat, sp_lst_rais, by = "sampleId")
 
-if (nrow(animal != 0)){
+if (nrow(animal) != 0){
 ## old length weight records..
 q <- unique(quarter(samples$dateGearStart))
 area <- unique(samples$dfuArea)
@@ -544,6 +544,8 @@ if (TRUE %in% (samples$lengthDiff > 3)){
 
 \subsection{Tilbagemeldinger fra Fiskeline}
 ```{r data_errors, results='asis',echo=FALSE,message=FALSE,warning=FALSE,fig.pos='H'}
+
+dbErrors <- dbErrors[! dbErrors$transferErrorId %in% 115555:115562, ]
 
 if (nrow(dbErrors)>0){
   cat("I tabellen nedenfor ses de seneste fejl fra Fiskeline-databasen. Fejlene

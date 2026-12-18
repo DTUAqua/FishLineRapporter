@@ -346,121 +346,6 @@ legend(x="bottomright",legend=c("ICES-område","ICES-kvadrat",
 dev.off()
 
 
-# a <- vector()
-#   
-# for (l in LETTERS[2:8]){
-#         for (n in seq(0,9,1)){
-#           a <- c(a,paste0(l,n))
-#         }
-#    }
-# labels <- data.frame(x = seq(-44,29,1),
-#                      ices = c(paste0("A",seq(0,3,1)),a),
-#                      stringsAsFactors = F)
-# 
-# #------------Frontpage figure----------------------------
-# 
-# 
-# # position <- data4[complete.cases(data4[,c(3:8,1,13,14)]),c(3:8,1,13,14)]
-# position <- data4 %>% 
-#   dplyr::select(station,lat,lon,latEnd,lonEnd) %>% 
-#   dplyr::arrange(station) %>% 
-#   # this is not the super correct way of finding a midpoint, 
-#   # but it works sufficiently for out needs
-#   dplyr::mutate(latMid = (lat+latEnd)/2,
-#                 lonMid = (lon+lonEnd)/2)
-# 
-# pdf("tripmap3.pdf")
-# set.seed(42)
-# 
-# ylim <- c(min(c(position$lat,position$latEnd)-.25,na.rm=T),
-#               max(c(position$lat,position$latEnd),na.rm=T))
-# xlim <- c(min(c(position$lon,position$lonEnd)-.5,na.rm=T),
-#               max(c(position$lon,position$lonEnd),na.rm=T)+.5)
-# 
-# 
-# ia_centroid <- ices_areas %>%
-#   st_make_valid() %>% 
-#   st_crop(xmin = min(xlim), xmax = max(xlim), 
-#           ymin = min(ylim), ymax = max(ylim)) 
-#   
-# 
-# iac <- cbind(ia_centroid,
-#                  st_coordinates(st_centroid(ia_centroid)))
-# st_geometry(iac)<-NULL
-# iac2 <- iac %>% 
-#   dplyr::select(ICES_SUB,X,Y) %>% 
-#   dplyr::mutate(type = "ICES area")
-# 
-# 
-# 
-# 
-# isc <- ices_sq %>% 
-#   st_crop(xmin = min(xlim)-.5, xmax = max(xlim)+.5,
-#           ymin = min(ylim)-.25, ymax = max(ylim)+.25)
-# isc2 <- cbind(isc, st_coordinates(st_centroid(isc)))
-# 
-# 
-# p <- ggplot()+
-#   
-#   geom_sf(data = isc2, #col = "grey60",
-#           fill="lightblue",
-#           aes(linetype = "ICES square",size = "ICES square",col="ICES square"))+
-#   # geom_sf(data = ices_areas,#col = "grey40",
-#   #         fill=NA,
-#   #         aes(linetype = "ICES område",size = "ICES område",col="ICES område")) +
-#   # geom_sf(data = coast, fill="cornsilk") +
-#   # geom_sf(data = dkeez, aes(linetype = "DK EEZ",size="DK EEZ",col="DK EEZ")) +
-#   coord_sf(xlim = xlim, ylim = ylim,crs = 4326) +
-#   
-#   geom_segment(data=position,aes(x = lon, xend = lonEnd, y= lat,
-#                                  yend=latEnd,group=station,
-#                                  col="Station",linetype="Station",size="Station"),
-#                fill=NA)+#,
-#                # colour="darkblue")+
-#   geom_point(data=position, 
-#              aes(x=lon,y=lat,fill="Start",shape="Start"))+
-#   geom_point(data=isc2, aes(x=X,y=Y),alpha=1)+
-#   geom_point(data=position, aes(x=lonEnd,y=latEnd,fill="Slut",shape="Slut"))+
-#   
-#   # geom_text(data = iac, aes(label=ICES_SUB2,x=X,y=Y),col="grey40")+
-#   # geom_text(data = isc2, aes(label = ICESNAME, x=X,y=Y),col="grey70")+
-#   
-#   geom_text_repel(data=position,
-#                   aes(x=lonMid,y=latMid,label=station),alpha=.8,
-#                   segment.color = "grey50",force = 50)+
-#   scale_color_manual(values = c("DK EEZ"="red","ICES square"="grey40",
-#                                 "ICES område"="grey60","Station"="darkblue"))+
-#   scale_fill_manual(values = c("Start" = "red","Slut"= "green"),
-#                     guide = guide_legend(reverse=TRUE))+
-#   scale_shape_manual(values = c("Start"= 24, "Slut" = 21),
-#                      guide = guide_legend(reverse=TRUE))+
-#   scale_size_manual(values = c("ICES square" = 0.25, "ICES område" = .5,
-#                                "DK EEZ"=.25,"Station"=.5))+
-#   scale_linetype_manual(values = c("ICES square" = "solid", "ICES område" = "twodash",
-#                                    "DK EEZ" = "solid","Station"="solid"))+
-#   # scale_y_continuous(sec.axis = dup_axis())+
-#   # sec_axis(trans = ~ (.-36+.5)*2,
-#   #                   name="ICES lat"))+
-#   scale_x_continuous(sec.axis = dup_axis(labels = labels$ices,
-#                                          name = ""))+##trans = ~ floor(./10)+4))+
-#                               # breaks = seq(from=min(xlim),to=max(xlim), by=1),
-#                               # name="ICES lon")+
-#   labs(y = "Grader nordlig bredde",
-#        x = ifelse(min(xlim)>0,"Grader østlig længde","Grader vestlig længde"),
-#        shape = "Station",color="",fill="Station",linetype="",size="")+
-#   theme_bw()
-#   # theme(#axis.ticks.length = unit(3, "cm"),
-#   #       legend.position = "none"
-#   #       )
-# 
-# plot(p)
-# 
-# 
-# dev.off()
-# # }
-
-
-
 
 ```
 
@@ -1111,28 +996,15 @@ for (i in input_art) {
       cat("\n\n\\subsection{Længdefordeling i antal for",dkfisk,"}", "\n")
         
       measure <- "mm"
-      # tick <- 10
       limit <- dat.melt$length_mm[1]
-      if (i =="DVH") { 
-        dat.melt$length <- round(3.0947*dat.melt$length + 13.203)
-      } else if (i =="HRJ") { 
-        dat.melt$length <- round((dat.melt$length+0.7486)/0.2317)
-      } else if (i =="DRJ") {
-        dat.melt$length <- dat.melt$length*4
+      if (i %in% c("DVH", "HRJ", "DRJ")) { 
+        dat.melt$length <- round(dat.melt$length)
       } else{
         dat.melt$length <- dat.melt$length/10
         measure <-"cm"
         # tick <- 5
         limit <- dat.melt$length_mm[1]/10
       }
-      #height <- rbind(height1[,2],height1[,3])
-      #height[is.na(height)] <- 0
-      
-      # for (i in c(25,20,15,10,5,4,3,2,1)){
-      #     print(paste(length(seq(mround(min(c(limit,dat.melt$length),na.rm=T)*.9,i),
-      #                    mround(max(c(limit,dat.melt$length),na.rm=T)*1.1,i),5)),i))
-      #     
-      #     }
       
       tick<-NA
       for (i in c(100,50,40,30,25,20,15,10,8,5,2,1)){
@@ -1147,19 +1019,8 @@ for (i in input_art) {
       if (is.na(tick)) tick <- 0.5
       
       plot2 <- ggplot(dat.melt, aes(x=length, y=number)) + 
-        # geom_rect(aes(xmin=-Inf, xmax=limit, ymin = Inf, max = Inf),fill="grey",alpha=.5)+
         geom_bar(stat="identity",aes(fill=variable), 
                  position="dodge",width=0.6)
-      
-      # tilføj linje for mindstemål
-      if (!is.na(limit)){
-        plot2 <- plot2 + 
-          geom_vline(aes(xintercept = limit-.5 ,linetype = "limit"),
-                     color = "red", size = 1)+
-          scale_linetype_manual(values = "dashed",name="",
-                                labels=paste0("Mindstemål\n(",limit," ",measure,")"))
-        
-      }
       
       plot2 <- plot2 + 
         theme_classic(base_size = 26, base_family = "")+
@@ -1173,17 +1034,16 @@ for (i in input_art) {
               panel.grid.major.x = element_blank(),
               panel.border = element_rect(colour = "black", fill=NA, size=1))+
         theme(
-          #legend.justification = c(1, 1), 
           legend.position = "right",#c(1, 1), 
           legend.key.size = unit(0.6, "cm"),
           legend.text=element_text(size=20),
           legend.title=element_blank())+
-        scale_x_continuous(breaks=seq(0,#mround(min(c(limit,dat.melt$length),na.rm=T)*.9-1,1),
+        scale_x_continuous(breaks=seq(0,
                                       mround(max(c(limit,dat.melt$length),na.rm=T)*1.1,1), tick),
                            limits = c(mround(min(c(limit,dat.melt$length),na.rm=T)*.9-1,1),
                                       mround(max(c(limit,dat.melt$length),na.rm=T)*1.1+1,1)))
       scale_y_continuous(breaks = function(x) seq(ceiling(x[1]), floor(x[2]), by = 1))
-      # if ("BMS" %in% landingcategories){
+      
       plot2 <- plot2 + scale_fill_manual(values=c("cadetblue3",
                                                   "Olivedrab"
                                                   # ,"#B57BA6"
@@ -1191,11 +1051,16 @@ for (i in input_art) {
       labels=c("Genudsat","Landet"
                # ,"Landet fisk under\n mindstemål (BMS)"
       ))
-      # }
-      # if (!("BMS" %in% landingcategories)){
-      #   plot2 <- plot2 + scale_fill_manual(values=c("cadetblue3","Olivedrab"),
-      #                     labels=c("Genudsat","Landet"))
-      # }
+      
+      # tilføj linje for mindstemål
+      if (!is.na(limit)){
+        plot2 <- plot2 + 
+          geom_vline(aes(xintercept = limit-.5 ,linetype = "limit"),
+                     color = "red", size = 1)+
+          scale_linetype_manual(values = "dashed",name="",
+                                labels=paste0("Mindstemål\n(",limit," ",measure,")"))
+        
+      }
       
       plot2 <- plot2 + theme(plot.margin=unit(c(0.5,0,1.5,0.5), "cm"))
       
