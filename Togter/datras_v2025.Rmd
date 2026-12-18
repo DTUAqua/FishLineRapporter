@@ -32,12 +32,12 @@ options(scipen=10)
 ```{r define_input, echo=FALSE}
 
 # INPUT PARAMETERS ############################################################
-survey <- @paramSurvey
-cruise <- c(@paramCruise)
-y1 <- @paramYear1
-y2 <- @paramYear2
-species <- c(@paramSpecies)
-path <-""
+# survey <- @paramSurvey
+# cruise <- c(@paramCruise)
+# y1 <- @paramYear1
+# y2 <- @paramYear2
+# species <- c(@paramSpecies)
+# path <-""
 
 # Paramters to use in R
 # y1 <- 2024

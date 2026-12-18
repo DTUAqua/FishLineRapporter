@@ -347,6 +347,8 @@ hh[hh$cruise %in% c("BITS-2", "KASU-2"), "Survey"] <- "G8863"
 hh[hh$cruise == "IBTS-1", "Survey"] <- "G1022"
 hh[hh$cruise == "IBTS-2", "Survey"] <- "G2829"
 hh[hh$cruise %like% "Tobiss", "Survey"] <- "D9376"
+hh[hh$cruise == "Torsk", "Survey"] <- "G7026"
+hh[hh$cruise %like% "BV ", "Survey"] <- "MS"
 
 ## specific exeptions in HH
 
@@ -365,9 +367,17 @@ len_dist <- len_dist[ ,. (HLNoAtLngt = sum(numberSumSamplePerLength, na.rm = T))
                             by = .(year, cruise, trip, station, speciesCode, speciesList_sexCode, 
                                    length, ovigorous, sizeSortingDFU)]
 
+#add CatIdentifier, if the species only occur once in the specieslist,
+  # then CatIdentifier = 1, the the species occurs multiple times  (n) per specieslist
+  # then CatIdentifier = 1:n
+setDT(tot_catch)
+tot_catch[ , SpeciesCategory := seq_len(.N), 
+           by = .(year, cruise, trip, station, speciesCode)] 
+
 len_dist$seq <- 1:nrow(len_dist)
 hl <- merge(tot_catch, len_dist, by = c("year", "cruise", "trip", "station", "speciesCode", 
-                                        "speciesList_sexCode", "sizeSortingDFU"))
+                                        "speciesList_sexCode", "sizeSortingDFU", "ovigorous"),
+            all.x = T)
 
 ## attach aphia id
 hl <- merge(hl, aphia_key, by = "speciesCode", all.x = T)
@@ -376,13 +386,6 @@ hl <- merge(hl, aphia_key, by = "speciesCode", all.x = T)
 hl <- merge(hl, hh, by = c("year", "cruise", "trip", "station"))
 
 ## other variables and code translations 
-hl$SpeciesCategory <- ifelse(is.na(hl$sizeSortingDFU) | 
-                               hl$sizeSortingDFU == "SMÅ", 1, 2)
-
-#
-hl$SpecVal <- 1
-hl[is.na(hl$length), "SpecVal"] <- 4
-hl[hl$HaulVal == "I", "SpecVal"] <- 0
 
 #
 hl$SubFactor <- hl$WeightTotal/hl$weightSubSample 
@@ -402,6 +405,18 @@ hl[hl$speciesCode %in% c("AHM", "APP", "DRJ", "DVH", "FLK", "FRJ", "GRJ", "HRJ",
 
 hl[hl$speciesCode %in% c("TAK"), 
    "LenMeasType"] <- 7
+
+# species without lengths
+hl$SpecVal <- 1
+hl[is.na(hl$length), "SpecVal"] <- 7
+hl[is.na(hl$length) & hl$numberTotal == 0, "SpecVal"] <- 6
+hl[hl$HaulVal == "I", "SpecVal"] <- 0
+
+hl[is.na(hl$length), "HLNoAtLngt"] <- NA
+#
+hl$LengthCode <- ifelse(hl$SpecVal %in% c(7, 6), NA, ".")
+hl$LenMeasType <- ifelse(hl$SpecVal %in% c(7, 6), NA, hl$LenMeasType)
+hl$numberTotal <- ifelse(hl$SpecVal == 6, NA, hl$numberTotal)
 
 
 ##Corrections and exceptions in HL
@@ -424,40 +439,26 @@ ca <- merge(ca, hh, by = c("year", "cruise", "trip", "station"))
 
 ## other variables and code translations 
 #maturity scales, all to be translated to - OLD - ices 6 step schale
-maturity_key <- data.frame(maturityIndexMethod = c(rep("A", 8), 
-                                                   rep("B", 4), 
-                                                   rep("C", 10),
-                                                   rep("I", 6), 
-                                                   rep("M", 6), 
-                                                   rep("N", 12),
-                                                   rep("walsh", 6)),
-                           maturityIndex = c(1:8, 
-                                             1:4,
-                                             1:10,
-                                             1:6, 
-                                             1:6, 
-                                             1:6, 21, 22, 31, 32, 41, 42,
-                                             1:6),
-                           Maturity = c("A","Bb","Bb","Bb","Cb","Ca","D","F", 
-                                        "A","B","C","D", 
-                                        "A", "Ba", "Bb", "Cb", "Ca", "ca", "Ca", "D", "D", "D",
-                                        "A","B","C","D","E","F", 
-                                        "A","B","Bb","C","D","E",
-                                        "A","B","C","D","E","F","Ba","Bb","Ca","Cb","Da","Db",
-                                        "A", "Ba", "Bb", "Ca", "Cb", "D"),
-                           MaturityScale = "SMSF",
-                           AgeSource = "otolith",
-                           AgePrepMet = NA)
-
-
-
 ca <- merge(ca, maturity_key, by = c("maturityIndexMethod", "maturityIndex"), all.x = T)
+
+######## special for the tobisskrabetogt
+tobis_scale <- maturity_key[maturity_key$maturityIndexMethod == "I", ]
+tobis_scale$maturityTobis <- tobis_scale$maturityIndex + 60
+
+ca[ca$cruise %like% "Tobisskrabetogt", "maturitySMSF"] <- 
+  substr(ca[ca$cruise %like% "Tobisskrabetogt", "maturitySMSF"], 1, 1)
+
+ca <- merge(ca, tobis_scale[, c("maturitySMSF", "maturityTobis")], all.x = T)
+
+ca[ca$cruise %like% "Tobisskrabetogt", "maturitySMSF"] <- 
+  ca[ca$cruise %like% "Tobisskrabetogt", "maturityTobis"]
+
+##########
 
 
 #plus group
 ca[! is.na(ca$agePlusGroup), "PlusGr"] <- "+"
 
-#stomach
 #stomach
 ca$StomSamp <- "N"
 
@@ -498,6 +499,9 @@ ca[ca$parasiteCode %in% c(0,3), "ParSamp"] <- "N"
 ##Corrections and exeptions in CA
 ca[!is.na(ca$sexCode) & ca$sexCode == "T", "sexCode"] <- NA
 
+ca <- ca[ca$speciesCode != "THS", ]
+ca <- ca[ca$speciesCode != "STB", ]
+
 }
 ```
 
@@ -536,7 +540,7 @@ HH <- data.frame(RecordHeader = "HH",
                  Netopening = round(hh$netOpening, digits = 1),
                  Rigging = NA,
                  Tickler = NA,
-                 Distance = hh$courseTrack,
+                 Distance = hh$Distance,
                  WarpLength = hh$wireLength,
                  WarpDiameter = hh$Warpdia,
                  WarpDensity = hh$WarpDen,
@@ -574,7 +578,8 @@ HH <- data.frame(RecordHeader = "HH",
                  MaxTrawlDepth = hh$MaxTrawlDepth,
                  SurveyIndexArea = NA,
                  Survey = hh$Survey,
-                 EDMO = 2195)
+                 EDMO = 2195,
+                 ReasonHaulDisruption = hh$ReasonHaulDisruption)
 
 #coerce NA to -9 according to format
 HH[is.na(HH)] <- "-9"
@@ -597,19 +602,22 @@ HL <- data.frame(RecordHeader = "HL",
                  SpeciesSex = hl$speciesList_sexCode,
                  TotalNumber = hl$numberTotal,
                  SpeciesCategory = hl$SpeciesCategory,
-                 SubsampledNumber = hl$numberSubSample,
-                 SubsamplingFactor = hl$SubFactor,
+                 SubsampledNumber = round(hl$numberSubSample, 4),
+                 SubsamplingFactor = round(hl$SubFactor, 4),
                  SubsampleWeight = round(hl$weightSubSample*1000),
                  SpeciesCategoryWeight = round(hl$WeightTotal*1000),
-                 LengthCode = ".",
+                 LengthCode = hl$LengthCode,
                  LengthClass = hl$length,
-                 NumberAtLength = hl$HLNoAtLngt,
+                 NumberAtLength = round(hl$HLNoAtLngt, 4),
                  DevelopmentStage = hl$ovigorous,
                  LengthType = hl$LenMeasType,
                  Survey = hl$Survey)
 
 #coerce NA to -9 according to format
 HL[is.na(HL)] <- "-9"
+
+#exclude missing
+HL <- HL[HL$SpeciesCode != "-9", ]
 
 if (nrow(animal) == 0){
   CA <- c()
@@ -634,17 +642,18 @@ CA <- data.frame(RecordHeader = "CA",
                  LengthCode = ".",
                  LengthClass = ca$length,
                  IndividualSex = ca$sexCode,
-                 IndividualMaturity = ca$Maturity,
+                 IndividualMaturity = ca$maturitySMSF,
                  AgePlusGroup = ca$PlusGr,
                  IndividualAge = ca$age,
                  NumberAtLength = ca$number,
                  IndividualWeight = ca$weight*1000,
-                 MaturityScale = ca$MaturityScale,
+                 MaturityScale = ifelse(ca$cruise %like% "Tobisskrabetogt",
+                                        "M6", "SMSF"),
                  FishID = ca$animalId,
                  GeneticSamplingFlag = ca$GenSamp,
                  StomachSamplingFlag = ca$StomSamp,
-                 AgeSource = ca$AgeSource,
-                 AgePreparationMethod = ca$AgePrepMet,
+                 AgeSource = "otolith",
+                 AgePreparationMethod = NA,
                  OtolithGrading = ca$OtGrading,
                  ParasiteSamplingFlag = ca$ParSamp,
                  LiverWeight = round(ca$weightLiver,2),
